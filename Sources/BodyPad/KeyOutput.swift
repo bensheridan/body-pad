@@ -5,6 +5,8 @@ import Foundation
 struct KeyCombo: Hashable {
     var key: CGKeyCode
     var modifiers: [Modifier]
+    /// 0 left, 1 right, 2 middle – set for "LMB" / "RMB" / "MMB"; `key` is then unused.
+    var mouseButton: Int? = nil
 
     enum Modifier: String, CaseIterable, Hashable {
         case ctrl, shift, alt, cmd
@@ -44,15 +46,26 @@ struct KeyCombo: Hashable {
 
     init?(_ text: String) {
         let parts = text.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard let last = parts.last, let code = KeyOutput.keyCodes[last.uppercased()] else { return nil }
+        guard let last = parts.last else { return nil }
         var mods: [Modifier] = []
         for part in parts.dropLast() {
             guard let m = Modifier(name: part) else { return nil }
             mods.append(m)
         }
-        key = code
         modifiers = mods
+        if let button = KeyCombo.mouseButtons[last.uppercased()] {
+            key = 0
+            mouseButton = button
+        } else if let code = KeyOutput.keyCodes[last.uppercased()] {
+            key = code
+        } else {
+            return nil
+        }
     }
+
+    static let mouseButtons: [String: Int] = [
+        "LMB": 0, "MOUSE1": 0, "RMB": 1, "MOUSE2": 1, "MMB": 2, "MOUSE3": 2,
+    ]
 }
 
 /// Posts synthetic key events to whatever app is frontmost. Needs Accessibility permission.
@@ -92,16 +105,50 @@ final class KeyOutput {
             flags.insert(m.flag)
             post(m.keyCode, down: true, flags: flags)
         }
-        post(combo.key, down: true, flags: flags)
+        if let button = combo.mouseButton {
+            postMouse(button, down: true, flags: flags)
+        } else {
+            post(combo.key, down: true, flags: flags)
+        }
     }
 
     private func release(_ combo: KeyCombo) {
         var flags = combo.flags
-        post(combo.key, down: false, flags: flags)
+        if let button = combo.mouseButton {
+            postMouse(button, down: false, flags: flags)
+        } else {
+            post(combo.key, down: false, flags: flags)
+        }
         for m in combo.modifiers.reversed() {
             flags.remove(m.flag)
             post(m.keyCode, down: false, flags: flags)
         }
+    }
+
+    /// Mouse buttons currently held by BodyPad (0 left, 1 right, 2 middle).
+    var heldMouseButtons: Set<Int> {
+        Set(held.compactMap { $0.mouseButton })
+    }
+
+    private func postMouse(_ button: Int, down: Bool, flags: CGEventFlags) {
+        let location = CGEvent(source: nil)?.location ?? .zero
+        let type: CGEventType
+        let cgButton: CGMouseButton
+        switch button {
+        case 0:
+            type = down ? .leftMouseDown : .leftMouseUp
+            cgButton = .left
+        case 1:
+            type = down ? .rightMouseDown : .rightMouseUp
+            cgButton = .right
+        default:
+            type = down ? .otherMouseDown : .otherMouseUp
+            cgButton = .center
+        }
+        guard let event = CGEvent(mouseEventSource: source, mouseType: type,
+                                  mouseCursorPosition: location, mouseButton: cgButton) else { return }
+        event.flags = flags
+        event.post(tap: .cghidEventTap)
     }
 
     private func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {

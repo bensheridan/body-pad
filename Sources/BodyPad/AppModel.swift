@@ -58,6 +58,15 @@ final class AppModel: ObservableObject {
             activeBindings = []
         }
     }
+    /// The active profile's mouse look axes. Saved with the profile like `bindings`.
+    @Published var axes: [AxisBinding] = [] {
+        didSet {
+            axisEngine.axes = axes
+            if !isLoadingProfile { saveActiveProfile() }
+            activeAxes = []
+        }
+    }
+    @Published var activeAxes: Set<UUID> = []
     @Published var profiles: [String] = []
     @Published var activeProfile: String = ProfileStore.activeName {
         didSet {
@@ -70,6 +79,7 @@ final class AppModel: ObservableObject {
     let camera = CameraManager()
     private let smoother = PoseSmoother()
     private let engine = BindingEngine()
+    private let axisEngine = AxisEngine()
     private let steps = StepDetector()
     private var frameTimes: [CFTimeInterval] = []
     private var calibrationSamples: [Pose] = []
@@ -135,10 +145,13 @@ final class AppModel: ObservableObject {
         let live = armState == .armed || armState == .paused
         guard live, calibrationState == .idle else {
             if !engine.active.isEmpty { engine.releaseAll() }
+            axisEngine.stop()
             resetPauseGesture()
-            // Disarmed: still light up bindings so gestures can be practised without sending keys.
+            // Disarmed: still light up bindings so gestures can be practised without sending input.
             let preview = hasPose ? engine.preview(features: features) : []
             if activeBindings != preview { activeBindings = preview }
+            let axisPreview = hasPose ? axisEngine.preview(features: features, neutral: calibration?.neutral) : []
+            if activeAxes != axisPreview { activeAxes = axisPreview }
             return
         }
 
@@ -147,17 +160,23 @@ final class AppModel: ObservableObject {
         // Paused, or partway through the pause gesture: nothing is sent.
         if armState == .paused || crossedSince != nil {
             if !engine.active.isEmpty { engine.releaseAll() }
+            axisEngine.halt()
             if !activeBindings.isEmpty { activeBindings = [] }
+            if !activeAxes.isEmpty { activeAxes = [] }
             return
         }
 
+        axisEngine.start()
         if hasPose {
             lastPoseTime = time
             engine.update(features: features, time: time)
-        } else if time - lastPoseTime > dropoutGrace {
-            engine.releaseAll()
+            axisEngine.update(features: features, neutral: calibration?.neutral, time: time)
+        } else {
+            axisEngine.halt()   // never keep turning without a pose
+            if time - lastPoseTime > dropoutGrace { engine.releaseAll() }
         }
         if activeBindings != engine.active { activeBindings = engine.active }
+        if activeAxes != axisEngine.active { activeAxes = axisEngine.active }
     }
 
     // MARK: Pause
@@ -204,7 +223,9 @@ final class AppModel: ObservableObject {
         switch armState {
         case .armed:
             engine.releaseAll()
+            axisEngine.halt()
             activeBindings = []
+            activeAxes = []
             armState = .paused
             sendPauseKey()
             NSSound(named: "Submarine")?.play()
@@ -254,7 +275,9 @@ final class AppModel: ObservableObject {
         armState = .disarmed
         resetPauseGesture()
         engine.releaseAll()
+        axisEngine.stop()
         activeBindings = []
+        activeAxes = []
         NSSound(named: "Bottle")?.play()
     }
 
@@ -313,10 +336,12 @@ final class AppModel: ObservableObject {
 
     private func loadActiveProfile() {
         switch ProfileStore.load(activeProfile) {
-        case .success(let loaded):
+        case .success(let config):
             isLoadingProfile = true
-            bindings = loaded
-            engine.bindings = loaded
+            bindings = config.bindings
+            engine.bindings = config.bindings
+            axes = config.axes ?? ProfileStore.defaultAxes
+            axisEngine.axes = axes
             isLoadingProfile = false
             bindingsError = nil
         case .failure(let error):
@@ -326,7 +351,7 @@ final class AppModel: ObservableObject {
 
     private func saveActiveProfile() {
         do {
-            try ProfileStore.save(bindings, as: activeProfile)
+            try ProfileStore.save(BindingConfig(bindings: bindings, axes: axes), as: activeProfile)
             bindingsError = nil
         } catch {
             bindingsError = "Couldn't save profile: \(error.localizedDescription)"
@@ -336,7 +361,8 @@ final class AppModel: ObservableObject {
     func createProfile(named proposed: String, copyingCurrent: Bool) {
         let name = ProfileStore.uniqueName(proposed)
         do {
-            try ProfileStore.save(copyingCurrent ? bindings : ProfileStore.defaults, as: name)
+            let config = copyingCurrent ? BindingConfig(bindings: bindings, axes: axes) : ProfileStore.defaultConfig
+            try ProfileStore.save(config, as: name)
             profiles = ProfileStore.list()
             activeProfile = name
         } catch {
@@ -366,6 +392,7 @@ final class AppModel: ObservableObject {
 
     func resetActiveProfileToDefaults() {
         bindings = ProfileStore.defaults
+        axes = ProfileStore.defaultAxes
     }
 
     func revealProfileInFinder() {
@@ -399,6 +426,34 @@ final class AppModel: ObservableObject {
 
     func deleteBinding(_ id: UUID) {
         bindings.removeAll { $0.id == id }
+    }
+
+    @discardableResult
+    func addAxis() -> UUID {
+        let axis = AxisBinding(name: "New mouse look", enabled: true, feature: "headYaw", axis: "x",
+                               deadZone: 0.04, saturation: 0.15, speed: 800, holdButton: "")
+        axes.append(axis)
+        return axis.id
+    }
+
+    @discardableResult
+    func duplicateAxis(_ id: UUID) -> UUID? {
+        guard let index = axes.firstIndex(where: { $0.id == id }) else { return nil }
+        var copy = axes[index]
+        copy.id = UUID()
+        copy.name += " copy"
+        axes.insert(copy, at: index + 1)
+        return copy.id
+    }
+
+    func deleteAxis(_ id: UUID) {
+        axes.removeAll { $0.id == id }
+    }
+
+    /// Distance of a feature from your calibrated neutral stance, if known.
+    func offsetFromNeutral(_ feature: String) -> Double? {
+        guard let value = features.value(named: feature), let center = calibration?.neutral?[feature] else { return nil }
+        return value - center
     }
 
     /// Thresholds from a pose: `on` 70% and `off` 45% of the way from your neutral stance to the pose.

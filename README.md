@@ -84,6 +84,19 @@ Click **Edit…** in the Bindings section to open the editor window.
 
 Profiles are stored as JSON in `~/Library/Application Support/BodyPad/profiles/<name>.json` (**⋯ › Open JSON file** to edit by hand, then **⋯ › Reload from disk**). An older single `bindings.json` is carried over as the **Default** profile.
 
+## Mouse look
+
+Mouse look bindings turn a body measurement into continuous mouse movement – for camera control or turning. Find them on the **Mouse look** tab of the bindings editor.
+
+- **Body measurement** – anything from the readouts, measured from your calibrated neutral stance. Two head-look bindings are included but **off by default**: head turn → left/right and head tilt → up/down.
+- **Dead zone / Full speed at / Top speed** – no movement inside the dead zone, then speed eases up to the top speed (pixels per second). **Set full speed from pose** captures how far you'll comfortably go.
+- **While moving, hold** – holds a mouse button while the axis is outside its dead zone. In WoW, **right button** turns your character with the camera; **left button** orbits the camera only.
+- Movement runs on a 120 Hz timer so it stays smooth, and stops immediately when tracking is lost, while paused, mid pause-gesture, or disarmed.
+
+Mouse look needs a calibration that includes neutral values – recalibrate if the editor asks you to. Hand position can be used too: `rightArmOut`/`rightArmRaise` make a joystick out of one arm.
+
+Key bindings can also click mouse buttons: use `LMB`, `RMB` or `MMB` as the key (modifiers work, e.g. `SHIFT+LMB`).
+
 ### Binding format
 
 ```json
@@ -100,7 +113,7 @@ Profiles are stored as JSON in `~/Library/Application Support/BodyPad/profiles/<
 }
 ```
 
-- **key** – a single key (`W`, `SPACE`, `TAB`, `ESCAPE`, `F1`…) or a combo (`CTRL+A`, `SHIFT+1`, `ALT+F`, `CMD+K`).
+- **key** – a single key (`W`, `SPACE`, `TAB`, `ESCAPE`, `F1`…), a mouse button (`LMB`, `RMB`, `MMB`) or a combo (`CTRL+A`, `SHIFT+1`, `ALT+F`, `CMD+K`).
 - **mode** – `hold` keeps the key down while the gesture is held (movement); `tap` presses once when the gesture starts (abilities).
 - **cooldown** – minimum seconds between taps.
 - **conditions** – all must pass. Each has hysteresis: with `">"`, it turns on above `on` and stays on until it drops below `off` (and the reverse for `"<"`). This stops keys flickering at the threshold.
@@ -118,6 +131,8 @@ Distance values are in **torso lengths** (shoulders to hips), relative to your c
 | `leftArmOut` / `rightArmOut` | + wrist out to the side |
 | `handsApart` | distance between wrists – small means hands together |
 | `armsCrossed` | + wrists crossed over in front of the body; −1 when not in front |
+| `headYaw` | + head turned to your right, − left |
+| `headPitch` | nose height above the shoulders – rises as you look up |
 | `legLift` | + left leg higher, − right leg higher (ankles, falling back to knees) |
 | `stepRate` | alternating steps per second |
 | `walking` | 1 while stepping in place, else 0 |
@@ -138,7 +153,8 @@ Camera ─▶ Vision body pose ─▶ One Euro smoothing ─▶ features ─▶ 
 | `Features.swift` | Calibration and body measurements |
 | `Bindings.swift` | Binding model, profile storage, defaults, and the engine that fires keys |
 | `BindingsEditor.swift` | Bindings window: profiles, binding detail, conditions, key recorder, pose capture |
-| `KeyOutput.swift` | Synthetic keyboard events with modifier support |
+| `KeyOutput.swift` | Synthetic keyboard and mouse-button events with modifier support |
+| `MouseLook.swift` | Mouse look: axis engine and relative mouse movement |
 | `AppModel.swift` | Wires it together: arming, hotkey, calibration flow |
 | `ContentView.swift`, `FeaturePanel.swift` | UI: camera preview, skeleton overlay, readouts, bindings |
 
@@ -153,7 +169,7 @@ Camera ─▶ Vision body pose ─▶ One Euro smoothing ─▶ features ─▶ 
 - [x] Walk-in-place step detection for forward movement
 - [x] In-app bindings editor and profiles
 - [x] Arms-crossed pose to pause
-- [ ] Mouse look / camera control
+- [x] Mouse look / camera control
 - [ ] Virtual gamepad for analog movement (needs a DriverKit extension)
 
 ## A note on game rules

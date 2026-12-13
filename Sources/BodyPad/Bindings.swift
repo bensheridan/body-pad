@@ -68,13 +68,61 @@ struct KeyBinding: Codable, Identifiable {
     }
 }
 
+/// Continuous mouse movement driven by a body measurement (mouse look / camera control).
+/// The measurement is taken relative to your calibrated neutral stance.
+struct AxisBinding: Codable, Identifiable {
+    var id: UUID
+    var name: String
+    var enabled: Bool
+    var feature: String
+    var axis: String          // "x" (+ moves right) or "y" (+ moves up)
+    var invert: Bool
+    var deadZone: Double      // no movement within this distance of neutral
+    var saturation: Double    // full speed at this distance from neutral
+    var speed: Double         // pixels per second at full speed
+    var holdButton: String    // "", "RMB", "LMB" – held while this axis is moving
+
+    init(id: UUID = UUID(), name: String, enabled: Bool, feature: String, axis: String, invert: Bool = false,
+         deadZone: Double, saturation: Double, speed: Double, holdButton: String) {
+        self.id = id
+        self.name = name
+        self.enabled = enabled
+        self.feature = feature
+        self.axis = axis
+        self.invert = invert
+        self.deadZone = deadZone
+        self.saturation = saturation
+        self.speed = speed
+        self.holdButton = holdButton
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, enabled, feature, axis, invert, deadZone, saturation, speed, holdButton
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Mouse look"
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        feature = try c.decode(String.self, forKey: .feature)
+        axis = try c.decodeIfPresent(String.self, forKey: .axis) ?? "x"
+        invert = try c.decodeIfPresent(Bool.self, forKey: .invert) ?? false
+        deadZone = try c.decodeIfPresent(Double.self, forKey: .deadZone) ?? 0.05
+        saturation = try c.decodeIfPresent(Double.self, forKey: .saturation) ?? 0.2
+        speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 800
+        holdButton = try c.decodeIfPresent(String.self, forKey: .holdButton) ?? ""
+    }
+}
+
 struct BindingConfig: Codable {
     var bindings: [KeyBinding]
+    var axes: [AxisBinding]?
 }
 
 extension BodyFeatures {
     static let featureNames = ["leanRight", "leanForward", "hipRise", "leftArmRaise", "rightArmRaise",
-                               "leftArmOut", "rightArmOut", "handsApart", "armsCrossed", "legLift", "stepRate", "walking"]
+                               "leftArmOut", "rightArmOut", "handsApart", "armsCrossed", "headYaw", "headPitch", "legLift", "stepRate", "walking"]
 
     /// Display name and a sensible range for each feature, for the editor.
     static let featureInfo: [String: (label: String, range: ClosedRange<Double>)] = [
@@ -87,6 +135,8 @@ extension BodyFeatures {
         "rightArmOut": ("Right arm out", -0.5...1.5),
         "handsApart": ("Hands apart", 0...2.5),
         "armsCrossed": ("Arms crossed", -1...1),
+        "headYaw": ("Head turn right (+) / left (−)", -0.3...0.3),
+        "headPitch": ("Head height (up +)", 0...0.8),
         "legLift": ("Leg lift left (+) / right (−)", -0.5...0.5),
         "stepRate": ("Steps per second", 0...4),
         "walking": ("Walking (0/1)", 0...1),
@@ -103,6 +153,8 @@ extension BodyFeatures {
         case "rightArmOut": return rightArmOut
         case "handsApart": return handsApart
         case "armsCrossed": return armsCrossed
+        case "headYaw": return headYaw
+        case "headPitch": return headPitch
         case "legLift": return legLift
         case "stepRate": return stepRate
         case "walking": return walking
@@ -149,23 +201,23 @@ enum ProfileStore {
         if FileManager.default.fileExists(atPath: legacy.path) {
             try? FileManager.default.copyItem(at: legacy, to: url(for: "Default"))
         } else {
-            try? save(defaults, as: "Default")
+            try? save(defaultConfig, as: "Default")
         }
     }
 
-    static func load(_ name: String) -> Result<[KeyBinding], Error> {
+    static func load(_ name: String) -> Result<BindingConfig, Error> {
         do {
             let data = try Data(contentsOf: url(for: name))
-            return .success(try JSONDecoder().decode(BindingConfig.self, from: data).bindings)
+            return .success(try JSONDecoder().decode(BindingConfig.self, from: data))
         } catch {
             return .failure(error)
         }
     }
 
-    static func save(_ bindings: [KeyBinding], as name: String) throws {
+    static func save(_ config: BindingConfig, as name: String) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(BindingConfig(bindings: bindings))
+        let data = try encoder.encode(config)
         try data.write(to: url(for: name), options: .atomic)
     }
 
@@ -190,6 +242,18 @@ enum ProfileStore {
         while existing.contains("\(base) \(n)".lowercased()) { n += 1 }
         return "\(base) \(n)"
     }
+
+    static var defaultConfig: BindingConfig {
+        BindingConfig(bindings: defaults, axes: defaultAxes)
+    }
+
+    /// Head look, off by default. With "RMB" held, WoW turns your character with the mouse.
+    static let defaultAxes: [AxisBinding] = [
+        AxisBinding(name: "Look left/right (head turn)", enabled: false, feature: "headYaw", axis: "x",
+                    deadZone: 0.04, saturation: 0.15, speed: 900, holdButton: "RMB"),
+        AxisBinding(name: "Look up/down (head tilt)", enabled: false, feature: "headPitch", axis: "y",
+                    deadZone: 0.03, saturation: 0.10, speed: 500, holdButton: "RMB"),
+    ]
 
     static let defaults: [KeyBinding] = [
         KeyBinding(name: "Walk in place", key: "W", mode: "hold", cooldown: nil, enabled: true,

@@ -171,6 +171,18 @@ struct FeaturePanel: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            ForEach(model.axes.filter(\.enabled)) { axis in
+                HStack {
+                    Circle()
+                        .fill(model.activeAxes.contains(axis.id) ? Color.green : Color.secondary.opacity(0.3))
+                        .frame(width: 8, height: 8)
+                    Text(axis.name).font(.caption)
+                    Spacer()
+                    Text(axis.axis == "y" ? "mouse ↕" : "mouse ↔")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 }

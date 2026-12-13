@@ -9,35 +9,60 @@ struct BindingsEditor: View {
     @State private var profileNameDraft = ""
     @State private var confirmDelete = false
     @State private var confirmReset = false
+    @State private var tab: Tab = .keys
 
     enum ProfileAlert { case new, duplicate, rename }
+    enum Tab { case keys, mouse }
 
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
                 profileBar
                     .padding(8)
+                Picker("Kind", selection: $tab) {
+                    Text("Keys").tag(Tab.keys)
+                    Text("Mouse look").tag(Tab.mouse)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
                 Divider()
                 List(selection: $selection) {
-                    ForEach(model.bindings) { binding in
-                        BindingListRow(binding: binding, active: model.activeBindings.contains(binding.id))
-                            .tag(binding.id)
+                    if tab == .keys {
+                        ForEach(model.bindings) { binding in
+                            BindingListRow(binding: binding, active: model.activeBindings.contains(binding.id))
+                                .tag(binding.id)
+                        }
+                        .onMove { from, to in model.bindings.move(fromOffsets: from, toOffset: to) }
+                    } else {
+                        ForEach(model.axes) { axis in
+                            AxisListRow(axis: axis, active: model.activeAxes.contains(axis.id))
+                                .tag(axis.id)
+                        }
+                        .onMove { from, to in model.axes.move(fromOffsets: from, toOffset: to) }
                     }
-                    .onMove { from, to in model.bindings.move(fromOffsets: from, toOffset: to) }
                 }
                 Divider()
                 HStack(spacing: 12) {
-                    Button { selection = model.addBinding() } label: { Image(systemName: "plus") }
-                        .help("Add binding")
                     Button {
-                        if let id = selection { selection = model.duplicateBinding(id) }
+                        selection = tab == .keys ? model.addBinding() : model.addAxis()
+                    } label: { Image(systemName: "plus") }
+                        .help("Add")
+                    Button {
+                        if let id = selection {
+                            selection = tab == .keys ? model.duplicateBinding(id) : model.duplicateAxis(id)
+                        }
                     } label: { Image(systemName: "plus.square.on.square") }
-                        .help("Duplicate binding")
+                        .help("Duplicate")
                         .disabled(selection == nil)
                     Button {
-                        if let id = selection { model.deleteBinding(id); selection = nil }
+                        if let id = selection {
+                            if tab == .keys { model.deleteBinding(id) } else { model.deleteAxis(id) }
+                            selection = nil
+                        }
                     } label: { Image(systemName: "minus") }
-                        .help("Delete binding")
+                        .help("Delete")
                         .disabled(selection == nil)
                     Spacer()
                 }
@@ -48,12 +73,15 @@ struct BindingsEditor: View {
         } detail: {
             if let id = selection, let proxy = bindingProxy(id) {
                 BindingDetail(binding: proxy)
+            } else if let id = selection, let proxy = axisProxy(id) {
+                AxisDetail(axis: proxy)
             } else {
                 Text("Select a binding, or press + to add one.")
                     .foregroundStyle(.secondary)
             }
         }
         .onChange(of: model.activeProfile) { selection = nil }
+        .onChange(of: tab) { selection = nil }
         .alert(alertTitle, isPresented: alertShown) {
             TextField("Profile name", text: $profileNameDraft)
             Button("Cancel", role: .cancel) {}
@@ -143,6 +171,18 @@ struct BindingsEditor: View {
         profileAlert = nil
     }
 
+    private func axisProxy(_ id: UUID) -> Binding<AxisBinding>? {
+        guard let snapshot = model.axes.first(where: { $0.id == id }) else { return nil }
+        return Binding(
+            get: { model.axes.first(where: { $0.id == id }) ?? snapshot },
+            set: { newValue in
+                if let index = model.axes.firstIndex(where: { $0.id == id }) {
+                    model.axes[index] = newValue
+                }
+            }
+        )
+    }
+
     /// A binding to one KeyBinding by id, so edits survive reordering and deletion of others.
     private func bindingProxy(_ id: UUID) -> Binding<KeyBinding>? {
         guard let snapshot = model.bindings.first(where: { $0.id == id }) else { return nil }
@@ -176,6 +216,174 @@ struct BindingListRow: View {
             Spacer()
             if !binding.isEnabled {
                 Text("off").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct AxisListRow: View {
+    let axis: AxisBinding
+    let active: Bool
+
+    var body: some View {
+        HStack {
+            Circle()
+                .fill(active ? Color.green : Color.secondary.opacity(0.3))
+                .frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(axis.name)
+                    .foregroundStyle(axis.enabled ? .primary : .secondary)
+                Text("\(axis.axis == "y" ? "mouse ↕" : "mouse ↔")\(axis.holdButton.isEmpty ? "" : " + " + axis.holdButton)")
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !axis.enabled {
+                Text("off").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+// MARK: - Mouse look detail
+
+struct AxisDetail: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var axis: AxisBinding
+
+    @State private var captureCountdown: Int?
+    @State private var captureMessage: String?
+
+    private var offset: Double? { model.offsetFromNeutral(axis.feature) }
+    private var hasNeutral: Bool { model.calibration?.neutral?[axis.feature] != nil }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Name", text: $axis.name)
+                Toggle("Enabled", isOn: $axis.enabled)
+                Picker("Body measurement", selection: $axis.feature) {
+                    ForEach(BodyFeatures.featureNames, id: \.self) { name in
+                        Text(BodyFeatures.featureInfo[name]?.label ?? name).tag(name)
+                    }
+                }
+                Picker("Moves the mouse", selection: $axis.axis) {
+                    Text("Left / right").tag("x")
+                    Text("Up / down").tag("y")
+                }
+                .pickerStyle(.segmented)
+                Toggle("Invert direction", isOn: $axis.invert)
+                Picker("While moving, hold", selection: $axis.holdButton) {
+                    Text("Nothing").tag("")
+                    Text("Right button – WoW turns your character").tag("RMB")
+                    Text("Left button – WoW orbits the camera").tag("LMB")
+                }
+            } header: {
+                Text("Mouse look")
+            }
+
+            Section {
+                LabeledContent("Dead zone") {
+                    HStack {
+                        Slider(value: $axis.deadZone, in: 0...0.5, step: 0.01)
+                        Text(String(format: "%.2f", axis.deadZone)).monospacedDigit().frame(width: 44, alignment: .trailing)
+                    }
+                }
+                LabeledContent("Full speed at") {
+                    HStack {
+                        Slider(value: $axis.saturation, in: 0.02...1, step: 0.01)
+                        Text(String(format: "%.2f", axis.saturation)).monospacedDigit().frame(width: 44, alignment: .trailing)
+                    }
+                }
+                LabeledContent("Top speed") {
+                    HStack {
+                        Slider(value: $axis.speed, in: 100...3000, step: 50)
+                        Text("\(Int(axis.speed)) px/s").monospacedDigit().frame(width: 80, alignment: .trailing)
+                    }
+                }
+                AxisBar(offset: offset, deadZone: axis.deadZone, saturation: axis.saturation)
+                    .frame(height: 16)
+                HStack {
+                    Text(offset.map { String(format: "From neutral: %+.2f", $0) } ?? "From neutral: —")
+                        .font(.system(.caption, design: .monospaced))
+                    Spacer()
+                    if !hasNeutral {
+                        Text("Recalibrate to record your neutral stance for this measurement.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                HStack {
+                    Button(captureCountdown.map { "Hold the full-speed pose… \($0)" } ?? "Set full speed from pose (3 s)") { capture() }
+                        .disabled(captureCountdown != nil || !hasNeutral)
+                    if let captureMessage {
+                        Text(captureMessage).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("Response")
+            } footer: {
+                Text("Measured from your calibrated neutral stance. Inside the dead zone (grey) nothing moves; speed ramps up gently to the top speed at the \"full speed\" line. Movement stops whenever tracking is lost, while paused, and when disarmed.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func capture() {
+        captureMessage = nil
+        Task { @MainActor in
+            for n in stride(from: 3, through: 1, by: -1) {
+                captureCountdown = n
+                try? await Task.sleep(for: .seconds(1))
+            }
+            captureCountdown = nil
+            guard let o = model.offsetFromNeutral(axis.feature), abs(o) > 0.02 else {
+                captureMessage = "Too close to neutral – exaggerate the pose"
+                return
+            }
+            let full = (abs(o) * 100).rounded() / 100
+            axis.saturation = full
+            if axis.deadZone >= full * 0.6 {
+                axis.deadZone = ((full * 0.3) * 100).rounded() / 100
+            }
+            captureMessage = String(format: "Full speed at %.2f", full)
+            NSSound(named: "Tink")?.play()
+        }
+    }
+}
+
+/// Symmetric bar around neutral: dead zone (grey), full-speed lines (green), live position (dot).
+struct AxisBar: View {
+    let offset: Double?
+    let deadZone: Double
+    let saturation: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let extent = max(saturation * 1.5, deadZone * 1.5, 0.1)
+            let center = w / 2
+            let scale = (w / 2) / CGFloat(extent)
+            let dz = CGFloat(deadZone) * scale
+            let sat = CGFloat(saturation) * scale
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 3).fill(Color.green.opacity(0.15))
+                Rectangle().fill(Color.secondary.opacity(0.35))
+                    .frame(width: dz * 2, height: h)
+                    .offset(x: center - dz)
+                Rectangle().fill(Color.green).frame(width: 2, height: h).offset(x: center - sat - 1)
+                Rectangle().fill(Color.green).frame(width: 2, height: h).offset(x: center + sat - 1)
+                Rectangle().fill(Color.primary.opacity(0.5)).frame(width: 1, height: h).offset(x: center)
+                if let offset {
+                    let clamped = min(max(offset, -extent), extent)
+                    Circle()
+                        .fill(Color.primary)
+                        .frame(width: h, height: h)
+                        .offset(x: center + CGFloat(clamped) * scale - h / 2)
+                }
             }
         }
     }
