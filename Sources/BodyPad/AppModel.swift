@@ -14,6 +14,7 @@ enum ArmState: Equatable {
     case disarmed
     case countdown(Int)
     case armed
+    case paused
 }
 
 @MainActor
@@ -37,6 +38,17 @@ final class AppModel: ObservableObject {
     @Published var activeBindings: Set<UUID> = []
     @Published var bindingsError: String?
     @Published var testStatus: String?
+
+    /// Crossing your arms for `pauseHold` seconds toggles pause while armed.
+    @Published var pauseGestureEnabled: Bool = UserDefaults.standard.object(forKey: "BodyPad.pauseGesture") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(pauseGestureEnabled, forKey: "BodyPad.pauseGesture") }
+    }
+    /// Optional key sent to the game on pause and on resume (e.g. ESCAPE or P). Empty = none.
+    @Published var pauseKey: String = UserDefaults.standard.string(forKey: "BodyPad.pauseKey") ?? "" {
+        didSet { UserDefaults.standard.set(pauseKey, forKey: "BodyPad.pauseKey") }
+    }
+    /// 0…1 while the pause gesture is being held.
+    @Published var pauseProgress: Double = 0
 
     /// The active profile's bindings. Every change is applied live and saved to the profile file.
     @Published var bindings: [KeyBinding] = [] {
@@ -65,6 +77,11 @@ final class AppModel: ObservableObject {
     private var armTask: Task<Void, Never>?
     private var hotkeyMonitors: [Any] = []
     private var isLoadingProfile = false
+    private var crossedSince: CFTimeInterval?
+    private var pauseGestureLatched = false
+    private let pauseHold: CFTimeInterval = 1.0
+    private let pauseOn = 0.15
+    private let pauseOff = 0.05
 
     /// Keep keys as they are through brief tracking dropouts shorter than this.
     private let dropoutGrace: CFTimeInterval = 0.3
@@ -115,13 +132,25 @@ final class AppModel: ObservableObject {
     }
 
     private func updateOutput(hasPose: Bool, time: CFTimeInterval) {
-        guard armState == .armed, calibrationState == .idle else {
+        let live = armState == .armed || armState == .paused
+        guard live, calibrationState == .idle else {
             if !engine.active.isEmpty { engine.releaseAll() }
+            resetPauseGesture()
             // Disarmed: still light up bindings so gestures can be practised without sending keys.
             let preview = hasPose ? engine.preview(features: features) : []
             if activeBindings != preview { activeBindings = preview }
             return
         }
+
+        updatePauseGesture(hasPose: hasPose, time: time)
+
+        // Paused, or partway through the pause gesture: nothing is sent.
+        if armState == .paused || crossedSince != nil {
+            if !engine.active.isEmpty { engine.releaseAll() }
+            if !activeBindings.isEmpty { activeBindings = [] }
+            return
+        }
+
         if hasPose {
             lastPoseTime = time
             engine.update(features: features, time: time)
@@ -131,6 +160,68 @@ final class AppModel: ObservableObject {
         if activeBindings != engine.active { activeBindings = engine.active }
     }
 
+    // MARK: Pause
+
+    private func updatePauseGesture(hasPose: Bool, time: CFTimeInterval) {
+        guard pauseGestureEnabled, hasPose else {
+            resetPauseGesture()
+            return
+        }
+        let crossed = features.armsCrossed ?? -1
+
+        // After a toggle, uncross before the gesture can fire again.
+        if pauseGestureLatched {
+            if crossed < pauseOff { pauseGestureLatched = false }
+            crossedSince = nil
+            pauseProgress = 0
+            return
+        }
+
+        if crossed > pauseOn {
+            let since = crossedSince ?? time
+            crossedSince = since
+            let held = time - since
+            pauseProgress = min(held / pauseHold, 1)
+            if held >= pauseHold {
+                pauseGestureLatched = true
+                crossedSince = nil
+                pauseProgress = 0
+                togglePause()
+            }
+        } else if crossed < pauseOff {
+            crossedSince = nil
+            pauseProgress = 0
+        }
+    }
+
+    private func resetPauseGesture() {
+        crossedSince = nil
+        pauseGestureLatched = false
+        if pauseProgress != 0 { pauseProgress = 0 }
+    }
+
+    func togglePause() {
+        switch armState {
+        case .armed:
+            engine.releaseAll()
+            activeBindings = []
+            armState = .paused
+            sendPauseKey()
+            NSSound(named: "Submarine")?.play()
+        case .paused:
+            armState = .armed
+            sendPauseKey()
+            NSSound(named: "Pop")?.play()
+        default:
+            break
+        }
+    }
+
+    private func sendPauseKey() {
+        guard let combo = KeyCombo(pauseKey) else { return }
+        KeyOutput.shared.tap(combo)
+    }
+
     // MARK: Arming
 
     var canArm: Bool { accessibilityTrusted && calibration != nil }
@@ -138,7 +229,7 @@ final class AppModel: ObservableObject {
     func toggleArmed() {
         switch armState {
         case .disarmed: arm()
-        case .countdown, .armed: disarm()
+        case .countdown, .armed, .paused: disarm()
         }
     }
 
@@ -161,6 +252,7 @@ final class AppModel: ObservableObject {
         armTask?.cancel()
         armTask = nil
         armState = .disarmed
+        resetPauseGesture()
         engine.releaseAll()
         activeBindings = []
         NSSound(named: "Bottle")?.play()

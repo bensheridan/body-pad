@@ -21,6 +21,7 @@ struct ContentView: View {
                             .padding()
                     }
                     calibrationOverlay
+                    pauseOverlay
                 }
                 Divider()
                 FeaturePanel()
@@ -47,6 +48,36 @@ struct ContentView: View {
                 .shadow(radius: 10)
         default:
             EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var pauseOverlay: some View {
+        if model.pauseProgress > 0 {
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.3), lineWidth: 10)
+                    Circle()
+                        .trim(from: 0, to: model.pauseProgress)
+                        .stroke(Color.orange, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: 90, height: 90)
+                Text(model.armState == .paused ? "Hold to resume" : "Hold to pause")
+                    .font(.title2.bold())
+                    .foregroundStyle(.white)
+            }
+            .shadow(radius: 10)
+        } else if model.armState == .paused {
+            VStack {
+                Text("PAUSED")
+                    .font(.system(size: 64, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.orange)
+                Text("Cross your arms for 1 s to resume")
+                    .font(.title3)
+                    .foregroundStyle(.white)
+            }
+            .shadow(radius: 10)
         }
     }
 

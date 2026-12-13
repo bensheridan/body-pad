@@ -74,7 +74,7 @@ struct BindingConfig: Codable {
 
 extension BodyFeatures {
     static let featureNames = ["leanRight", "leanForward", "hipRise", "leftArmRaise", "rightArmRaise",
-                               "leftArmOut", "rightArmOut", "handsApart", "legLift", "stepRate", "walking"]
+                               "leftArmOut", "rightArmOut", "handsApart", "armsCrossed", "legLift", "stepRate", "walking"]
 
     /// Display name and a sensible range for each feature, for the editor.
     static let featureInfo: [String: (label: String, range: ClosedRange<Double>)] = [
@@ -86,6 +86,7 @@ extension BodyFeatures {
         "leftArmOut": ("Left arm out", -0.5...1.5),
         "rightArmOut": ("Right arm out", -0.5...1.5),
         "handsApart": ("Hands apart", 0...2.5),
+        "armsCrossed": ("Arms crossed", -1...1),
         "legLift": ("Leg lift left (+) / right (−)", -0.5...0.5),
         "stepRate": ("Steps per second", 0...4),
         "walking": ("Walking (0/1)", 0...1),
@@ -101,6 +102,7 @@ extension BodyFeatures {
         case "leftArmOut": return leftArmOut
         case "rightArmOut": return rightArmOut
         case "handsApart": return handsApart
+        case "armsCrossed": return armsCrossed
         case "legLift": return legLift
         case "stepRate": return stepRate
         case "walking": return walking

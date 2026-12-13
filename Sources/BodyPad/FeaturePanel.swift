@@ -33,8 +33,13 @@ struct FeaturePanel: View {
                     .padding(.vertical, 4)
             }
             .buttonStyle(.borderedProminent)
-            .tint(model.armState == .armed ? Color.red : Color.accentColor)
+            .tint(model.armState == .armed ? Color.red : (model.armState == .paused ? Color.orange : Color.accentColor))
             .disabled(!model.canArm && model.armState == .disarmed)
+            if model.armState == .armed || model.armState == .paused {
+                Button(model.armState == .paused ? "Resume" : "Pause") { model.togglePause() }
+                    .frame(maxWidth: .infinity)
+            }
+            pauseSettings
             Text(armHint)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -50,11 +55,35 @@ struct FeaturePanel: View {
         }
     }
 
+    private var pauseSettings: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Cross arms for 1 s to pause/resume", isOn: $model.pauseGestureEnabled)
+                .font(.caption)
+            HStack(spacing: 6) {
+                Text("Game pause key").font(.caption)
+                TextField("none", text: $model.pauseKey)
+                    .frame(width: 80)
+                    .font(.caption)
+                KeyRecorderButton(key: $model.pauseKey)
+                    .controlSize(.small)
+                if !model.pauseKey.isEmpty {
+                    Button { model.pauseKey = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.borderless)
+                        .help("No pause key")
+                }
+            }
+            if !model.pauseKey.isEmpty && KeyCombo(model.pauseKey) == nil {
+                Text("Unknown key").font(.caption).foregroundStyle(.orange)
+            }
+        }
+    }
+
     private var armStateText: String {
         switch model.armState {
         case .disarmed: return "disarmed"
         case .countdown: return "arming"
         case .armed: return "ARMED"
+        case .paused: return "PAUSED"
         }
     }
 
@@ -63,6 +92,7 @@ struct FeaturePanel: View {
         case .disarmed: return "Arm"
         case .countdown(let n): return "Arming in \(n)… (switch to the game)"
         case .armed: return "ARMED – click to stop"
+        case .paused: return "PAUSED – click to stop"
         }
     }
 

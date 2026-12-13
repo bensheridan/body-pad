@@ -79,6 +79,7 @@ struct BodyFeatures {
     var leftArmOut: Double?     // + wrist out to the side, away from the body
     var rightArmOut: Double?
     var handsApart: Double?     // distance between wrists; small = hands together
+    var armsCrossed: Double?    // + wrists crossed over in front of the body, -1 when not in front
     var legLift: Double?        // + left leg higher, - right leg higher (ankles, falling back to knees)
     var stepRate: Double?       // alternating steps per second, from the step detector
     var walking: Double?        // 1 while stepping in place, else 0
@@ -101,6 +102,7 @@ struct BodyFeatures {
         Row("L arm out", \.leftArmOut, -0.5...1.5),
         Row("R arm out", \.rightArmOut, -0.5...1.5),
         Row("Hands apart", \.handsApart, 0...2.5),
+        Row("Arms crossed", \.armsCrossed, -1...1),
         Row("Leg lift L/R", \.legLift, -0.5...0.5),
         Row("Steps/sec", \.stepRate, 0...4),
         Row("Walking", \.walking, 0...1),
@@ -146,6 +148,14 @@ enum FeatureExtractor {
         if let rs, let rw = pose[.rightWrist] {
             f.rightArmRaise = (rs.y - rw.y) / unit
             f.rightArmOut = (rs.x - rw.x) / unit
+        }
+        // Arms crossed: your left wrist normally sits image-right of your right wrist; crossed, they swap.
+        // Only counts with both wrists in front of the torso (shoulder height down to the hips).
+        if let lw = pose[.leftWrist], let rw = pose[.rightWrist], let s = shoulderMid, let h = hipMid {
+            let crossing = (rw.x - lw.x) / unit
+            let top = s.y - 0.15 * unit
+            let inFront = [lw.y, rw.y].allSatisfy { $0 > top && $0 < h.y }
+            f.armsCrossed = inFront ? crossing : -1
         }
         if let lw = pose[.leftWrist], let rw = pose[.rightWrist] {
             f.handsApart = Geometry.distance(Geometry.P(x: lw.x, y: lw.y), Geometry.P(x: rw.x, y: rw.y)) / unit

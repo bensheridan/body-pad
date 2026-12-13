@@ -46,6 +46,12 @@ If key output stops working after a rebuild, remove BodyPad from the Accessibili
 
 Use **Send test keys** to check key output independently of gestures – it types "hello" into the frontmost app.
 
+### Pause
+
+While armed, **cross your arms in front of your chest for 1 second** to pause – a ring fills while you hold it, every key is released, and nothing is sent until you cross your arms again to resume. Starting the gesture already stops output, so it doubles as an emergency stop.
+
+Set a **Game pause key** (e.g. `ESCAPE` or `P`) to also pause the game itself – it's sent on pause and again on resume. Leave it blank for games without pause, like WoW. The gesture can be turned off in the Key output section; the **Pause/Resume** button works either way.
+
 ### Safety
 
 All held keys are released when you disarm, quit, recalibrate, or tracking is lost for more than 0.3 s. Shorter dropouts are ignored so movement doesn't stutter.
@@ -111,6 +117,7 @@ Distance values are in **torso lengths** (shoulders to hips), relative to your c
 | `leftArmRaise` / `rightArmRaise` | + wrist above shoulder |
 | `leftArmOut` / `rightArmOut` | + wrist out to the side |
 | `handsApart` | distance between wrists – small means hands together |
+| `armsCrossed` | + wrists crossed over in front of the body; −1 when not in front |
 | `legLift` | + left leg higher, − right leg higher (ankles, falling back to knees) |
 | `stepRate` | alternating steps per second |
 | `walking` | 1 while stepping in place, else 0 |
@@ -145,7 +152,7 @@ Camera ─▶ Vision body pose ─▶ One Euro smoothing ─▶ features ─▶ 
 
 - [x] Walk-in-place step detection for forward movement
 - [x] In-app bindings editor and profiles
-- [ ] Arms-crossed pose to pause
+- [x] Arms-crossed pose to pause
 - [ ] Mouse look / camera control
 - [ ] Virtual gamepad for analog movement (needs a DriverKit extension)
 
