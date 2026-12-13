@@ -214,7 +214,7 @@ struct BindingListRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(binding.name)
                     .foregroundStyle(binding.isEnabled ? .primary : .secondary)
-                Text(binding.key + (binding.isTap ? " · tap" : " · hold"))
+                Text(binding.key + " · " + binding.modeLabel)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
@@ -421,8 +421,20 @@ struct BindingDetail: View {
                 Picker("Mode", selection: $binding.mode) {
                     Text("Hold – key stays down while the pose is held").tag("hold")
                     Text("Tap – one press when the pose starts").tag("tap")
+                    Text("Timed – hold for a set time when the pose starts").tag("timed")
                 }
-                if binding.isTap {
+                if binding.isTimed {
+                    LabeledContent("Hold for") {
+                        HStack {
+                            Slider(value: Binding(get: { binding.holdDuration ?? 1.0 }, set: { binding.holdDuration = $0 }),
+                                   in: 0.1...3, step: 0.05)
+                            Text(String(format: "%.2f s", binding.holdDuration ?? 1.0))
+                                .monospacedDigit()
+                                .frame(width: 60, alignment: .trailing)
+                        }
+                    }
+                }
+                if binding.isTap || binding.isTimed {
                     LabeledContent("Cooldown") {
                         HStack {
                             Slider(value: Binding(get: { binding.cooldown ?? 0.5 }, set: { binding.cooldown = $0 }),

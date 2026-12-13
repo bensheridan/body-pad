@@ -81,6 +81,7 @@ struct BodyFeatures {
     var handsApart: Double?     // distance between wrists; small = hands together
     var armsCrossed: Double?    // + wrists crossed over in front of the body, -1 when not in front
     var headYaw: Double?        // + head turned to your right, - to your left
+    var facingAway: Double?     // 1 while your back is to the camera (face hidden, body visible), else 0
     var headPitch: Double?      // nose height above the shoulders; rises when you look up
     var legLift: Double?        // + left leg higher, - right leg higher (ankles, falling back to knees)
     var stepRate: Double?       // alternating steps per second, from the step detector
@@ -106,6 +107,7 @@ struct BodyFeatures {
         Row("Hands apart", \.handsApart, 0...2.5),
         Row("Arms crossed", \.armsCrossed, -1...1),
         Row("Head turn R/L", \.headYaw, -0.3...0.3),
+        Row("Facing away", \.facingAway, 0...1),
         Row("Head height", \.headPitch, 0...0.8),
         Row("Leg lift L/R", \.legLift, -0.5...0.5),
         Row("Steps/sec", \.stepRate, 0...4),
@@ -156,6 +158,12 @@ enum FeatureExtractor {
         if let nose = pose[.nose], let s = shoulderMid {
             f.headYaw = -(nose.x - s.x) / unit       // your right is image left
             f.headPitch = (s.y - nose.y) / unit
+        }
+
+        // Back to the camera: body visible but no face. (Ears are ignored – they show from behind.)
+        if shoulderMid != nil && hipMid != nil {
+            let faceVisible = pose[.nose] != nil || pose[.leftEye] != nil || pose[.rightEye] != nil
+            f.facingAway = faceVisible ? 0 : 1
         }
 
         // Arms crossed: your left wrist normally sits image-right of your right wrist; crossed, they swap.
@@ -215,4 +223,35 @@ final class StepDetector {
         if !walking && !recent { lastSide = 0 }
         return (walking, Double(stepTimes.count) / window)
     }
+}
+
+/// Only reports facing away once the face has been hidden for `confirm` seconds,
+/// so a hand passing over your face doesn't spin you round.
+final class FacingDetector {
+    var confirm = 0.2
+    private var awaySince: Double?
+
+    func update(raw: Double?, time: Double) -> Double? {
+        guard let raw else {
+            awaySince = nil
+            return nil
+        }
+        if raw > 0.5 {
+            let since = awaySince ?? time
+            awaySince = since
+            return time - since >= confirm ? 1 : 0
+        }
+        awaySince = nil
+        return 0
+    }
+}
+
+extension BodyFeatures {
+    /// While your back is to the camera, left and right are mirrored and most readouts are
+    /// misleading, so bindings only see the facing-away signal.
+    static let facingAwayOnly: BodyFeatures = {
+        var f = BodyFeatures()
+        f.facingAway = 1
+        return f
+    }()
 }

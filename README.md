@@ -68,6 +68,7 @@ All held keys are released when you disarm, quit, recalibrate, or tracking is lo
 | Right arm out / left arm out | 3 / 4 | Action bar 3 / 4 |
 | Both arms up | 5 | Action bar 5 |
 | Hands together | Tab | Target nearest enemy |
+| Turn your back to the camera | D held 1 s | 180° turn |
 | Crouch | Ctrl+A | Interact (set this keybind in WoW; loots with auto-loot) |
 
 "Left" and "right" always mean **your** left and right.
@@ -120,8 +121,9 @@ Key bindings can also click mouse buttons: use `LMB`, `RMB` or `MMB` as the key 
 ```
 
 - **key** – a single key (`W`, `SPACE`, `TAB`, `ESCAPE`, `F1`…), a mouse button (`LMB`, `RMB`, `MMB`) or a combo (`CTRL+A`, `SHIFT+1`, `ALT+F`, `CMD+K`).
-- **mode** – `hold` keeps the key down while the gesture is held (movement); `tap` presses once when the gesture starts (abilities).
-- **cooldown** – minimum seconds between taps.
+- **mode** – `hold` keeps the key down while the gesture is held (movement); `tap` presses once when the gesture starts (abilities); `timed` holds the key for `holdDuration` seconds when the gesture starts.
+- **cooldown** – minimum seconds between taps / timed presses.
+- **holdDuration** – timed only. WoW's keyboard turn rate makes D for about 1 s a 180° turn; adjust to taste.
 - **conditions** – all must pass. Each has hysteresis: with `">"`, it turns on above `on` and stays on until it drops below `off` (and the reverse for `"<"`). This stops keys flickering at the threshold.
 
 ### Features
@@ -139,6 +141,7 @@ Distance values are in **torso lengths** (shoulders to hips), relative to your c
 | `armsCrossed` | + wrists crossed over in front of the body; −1 when not in front |
 | `headYaw` | + head turned to your right, − left |
 | `headPitch` | nose height above the shoulders – rises as you look up |
+| `facingAway` | 1 while your back is to the camera (face hidden for 0.2 s, body visible), else 0. While it's 1, bindings see only this signal – left/right are mirrored from behind |
 | `legLift` | + left leg higher, − right leg higher (ankles, falling back to knees) |
 | `stepRate` | alternating steps per second |
 | `walking` | 1 while stepping in place, else 0 |

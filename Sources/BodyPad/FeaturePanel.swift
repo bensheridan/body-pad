@@ -166,7 +166,7 @@ struct FeaturePanel: View {
                     Text(binding.name).font(.caption)
                         .foregroundStyle(binding.isEnabled ? .primary : .secondary)
                     Spacer()
-                    Text(binding.key + (binding.isTap ? " tap" : " hold"))
+                    Text(binding.key + " " + binding.modeLabel)
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }

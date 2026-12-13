@@ -94,6 +94,15 @@ final class KeyOutput {
         }
     }
 
+    /// Holds a key for a fixed time (e.g. D for 1 s ≈ a 180° turn in WoW).
+    /// Released early if releaseAll() runs first (disarm, pause, tracking loss).
+    func hold(_ combo: KeyCombo, for duration: Double) {
+        down(combo)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            self?.up(combo)
+        }
+    }
+
     func releaseAll() {
         for combo in held { release(combo) }
         held.removeAll()

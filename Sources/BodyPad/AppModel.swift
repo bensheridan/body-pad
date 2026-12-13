@@ -81,6 +81,7 @@ final class AppModel: ObservableObject {
     private let engine = BindingEngine()
     private let axisEngine = AxisEngine()
     private let steps = StepDetector()
+    private let facing = FacingDetector()
     private var frameTimes: [CFTimeInterval] = []
     private var calibrationSamples: [Pose] = []
     private var lastPoseTime: CFTimeInterval = 0
@@ -127,6 +128,7 @@ final class AppModel: ObservableObject {
         let step = steps.update(legLift: f.legLift, time: time)
         f.walking = step.walking ? 1 : 0
         f.stepRate = step.stepRate
+        f.facingAway = facing.update(raw: f.facingAway, time: time)
         features = f
 
         if calibrationState == .capturing, let smoothed {
@@ -148,9 +150,9 @@ final class AppModel: ObservableObject {
             axisEngine.stop()
             resetPauseGesture()
             // Disarmed: still light up bindings so gestures can be practised without sending input.
-            let preview = hasPose ? engine.preview(features: features) : []
+            let preview = hasPose ? engine.preview(features: bindingInput) : []
             if activeBindings != preview { activeBindings = preview }
-            let axisPreview = hasPose ? axisEngine.preview(features: features, neutral: calibration?.neutral) : []
+            let axisPreview = hasPose ? axisEngine.preview(features: bindingInput, neutral: calibration?.neutral) : []
             if activeAxes != axisPreview { activeAxes = axisPreview }
             return
         }
@@ -169,14 +171,19 @@ final class AppModel: ObservableObject {
         axisEngine.start()
         if hasPose {
             lastPoseTime = time
-            engine.update(features: features, time: time)
-            axisEngine.update(features: features, neutral: calibration?.neutral, time: time)
+            engine.update(features: bindingInput, time: time)
+            axisEngine.update(features: bindingInput, neutral: calibration?.neutral, time: time)
         } else {
             axisEngine.halt()   // never keep turning without a pose
             if time - lastPoseTime > dropoutGrace { engine.releaseAll() }
         }
         if activeBindings != engine.active { activeBindings = engine.active }
         if activeAxes != axisEngine.active { activeAxes = axisEngine.active }
+    }
+
+    /// What bindings see: everything normally, only the facing-away signal while your back is turned.
+    private var bindingInput: BodyFeatures {
+        features.facingAway == 1 ? .facingAwayOnly : features
     }
 
     // MARK: Pause
@@ -186,7 +193,8 @@ final class AppModel: ObservableObject {
             resetPauseGesture()
             return
         }
-        let crossed = features.armsCrossed ?? -1
+        // With your back turned, left/right swap and relaxed arms can read as crossed.
+        let crossed = features.facingAway == 1 ? -1 : (features.armsCrossed ?? -1)
 
         // After a toggle, uncross before the gesture can fire again.
         if pauseGestureLatched {

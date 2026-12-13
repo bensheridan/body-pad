@@ -36,16 +36,27 @@ struct KeyBinding: Codable, Identifiable {
     var id: UUID
     var name: String
     var key: String             // "W", "SPACE", "CTRL+A", …
-    var mode: String            // "hold" or "tap"
-    var cooldown: Double?       // tap only, seconds
+    var mode: String            // "hold", "tap" or "timed"
+    var cooldown: Double?       // tap/timed, seconds
+    var holdDuration: Double?   // timed only: how long the key is held, seconds
     var enabled: Bool?
     var conditions: [Condition] // all must pass
 
     var isEnabled: Bool { enabled ?? true }
     var isTap: Bool { mode.lowercased() == "tap" }
+    var isTimed: Bool { mode.lowercased() == "timed" }
+    var isHold: Bool { !isTap && !isTimed }
 
-    init(id: UUID = UUID(), name: String, key: String, mode: String, cooldown: Double?, enabled: Bool?, conditions: [Condition]) {
+    var modeLabel: String {
+        if isTap { return "tap" }
+        if isTimed { return String(format: "timed %.1fs", holdDuration ?? 1.0) }
+        return "hold"
+    }
+
+    init(id: UUID = UUID(), name: String, key: String, mode: String, cooldown: Double?, enabled: Bool?,
+         holdDuration: Double? = nil, conditions: [Condition]) {
         self.id = id
+        self.holdDuration = holdDuration
         self.name = name
         self.key = key
         self.mode = mode
@@ -54,7 +65,7 @@ struct KeyBinding: Codable, Identifiable {
         self.conditions = conditions
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, key, mode, cooldown, enabled, conditions }
+    enum CodingKeys: String, CodingKey { case id, name, key, mode, cooldown, enabled, holdDuration, conditions }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -64,6 +75,7 @@ struct KeyBinding: Codable, Identifiable {
         mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "hold"
         cooldown = try c.decodeIfPresent(Double.self, forKey: .cooldown)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled)
+        holdDuration = try c.decodeIfPresent(Double.self, forKey: .holdDuration)
         conditions = try c.decodeIfPresent([Condition].self, forKey: .conditions) ?? []
     }
 }
@@ -122,7 +134,7 @@ struct BindingConfig: Codable {
 
 extension BodyFeatures {
     static let featureNames = ["leanRight", "leanForward", "hipRise", "leftArmRaise", "rightArmRaise",
-                               "leftArmOut", "rightArmOut", "handsApart", "armsCrossed", "headYaw", "headPitch", "legLift", "stepRate", "walking"]
+                               "leftArmOut", "rightArmOut", "handsApart", "armsCrossed", "headYaw", "headPitch", "facingAway", "legLift", "stepRate", "walking"]
 
     /// Display name and a sensible range for each feature, for the editor.
     static let featureInfo: [String: (label: String, range: ClosedRange<Double>)] = [
@@ -137,6 +149,7 @@ extension BodyFeatures {
         "armsCrossed": ("Arms crossed", -1...1),
         "headYaw": ("Head turn right (+) / left (−)", -0.3...0.3),
         "headPitch": ("Head height (up +)", 0...0.8),
+        "facingAway": ("Facing away (0/1)", 0...1),
         "legLift": ("Leg lift left (+) / right (−)", -0.5...0.5),
         "stepRate": ("Steps per second", 0...4),
         "walking": ("Walking (0/1)", 0...1),
@@ -155,6 +168,7 @@ extension BodyFeatures {
         case "armsCrossed": return armsCrossed
         case "headYaw": return headYaw
         case "headPitch": return headPitch
+        case "facingAway": return facingAway
         case "legLift": return legLift
         case "stepRate": return stepRate
         case "walking": return walking
@@ -271,7 +285,7 @@ enum ProfileStore {
                 copy.id = UUID()
                 return copy
             }
-            if b.key == "A" || b.key == "D" { b.enabled = false }
+            if (b.key == "A" || b.key == "D") && b.isHold { b.enabled = false }
             return b
         }
         let turn = AxisBinding(name: "Turn (lean, analog)", enabled: true, feature: "leanRight", axis: "x",
@@ -328,6 +342,9 @@ enum ProfileStore {
                                 Condition(feature: "rightArmRaise", op: ">", on: 0.3, off: 0.15)]),
         KeyBinding(name: "Hands together", key: "TAB", mode: "tap", cooldown: 0.6, enabled: true,
                    conditions: [Condition(feature: "handsApart", op: "<", on: 0.25, off: 0.4)]),
+        KeyBinding(name: "Turn around (180°)", key: "D", mode: "timed", cooldown: 1.5, enabled: true,
+                   holdDuration: 1.0,
+                   conditions: [Condition(feature: "facingAway", op: ">", on: 0.5, off: 0.5)]),
         KeyBinding(name: "Crouch (interact/loot)", key: "CTRL+A", mode: "tap", cooldown: 1.0, enabled: true,
                    conditions: [Condition(feature: "hipRise", op: "<", on: -0.2, off: -0.1)]),
     ]
@@ -370,11 +387,15 @@ final class BindingEngine {
 
             if isActive { active.insert(binding.id) } else { active.remove(binding.id) }
 
-            if binding.isTap {
+            if binding.isTap || binding.isTimed {
                 if isActive && !wasActive {
                     let last = lastFired[binding.id] ?? -Double.infinity
                     if time - last >= (binding.cooldown ?? 0.5) {
-                        output.tap(combo)
+                        if binding.isTimed {
+                            output.hold(combo, for: binding.holdDuration ?? 1.0)
+                        } else {
+                            output.tap(combo)
+                        }
                         lastFired[binding.id] = time
                     }
                 }
