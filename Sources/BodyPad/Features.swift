@@ -6,6 +6,7 @@ struct Calibration: Codable {
     var torsoLength: Double           // shoulder-mid to hip-mid, used as the unit for everything
     var shoulderHipWidthRatio: Double
     var leanXOffset: Double           // shoulder-mid x minus hip-mid x when standing straight
+    var neutral: [String: Double]? = nil  // each feature's value in the neutral stance (for pose capture)
 
     private static let defaultsKey = "BodyPad.calibration"
 
@@ -18,6 +19,25 @@ struct Calibration: Codable {
         if let data = try? JSONEncoder().encode(self) {
             UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         }
+    }
+
+    /// Average feature values over the calibration samples, measured against this calibration.
+    func withNeutral(from samples: [Pose]) -> Calibration {
+        var sums: [String: Double] = [:], counts: [String: Int] = [:]
+        for pose in samples {
+            let f = FeatureExtractor.compute(pose, calibration: self)
+            for name in BodyFeatures.featureNames {
+                if let v = f.value(named: name) {
+                    sums[name, default: 0] += v
+                    counts[name, default: 0] += 1
+                }
+            }
+        }
+        var copy = self
+        copy.neutral = sums.reduce(into: [:]) { result, item in
+            result[item.key] = item.value / Double(counts[item.key] ?? 1)
+        }
+        return copy
     }
 
     static func clear() {

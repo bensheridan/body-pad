@@ -12,6 +12,11 @@ struct BodyPadApp: App {
                 .environmentObject(model)
                 .frame(minWidth: 1080, minHeight: 600)
         }
+        Window("Bindings", id: "bindings") {
+            BindingsEditor()
+                .environmentObject(model)
+                .frame(minWidth: 820, minHeight: 560)
+        }
     }
 }
 

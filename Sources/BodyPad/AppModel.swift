@@ -34,9 +34,26 @@ final class AppModel: ObservableObject {
     @Published var calibrationState: CalibrationState = .idle
 
     @Published var armState: ArmState = .disarmed
-    @Published var bindings: [Binding] = []
-    @Published var activeBindings: Set<String> = []
+    @Published var activeBindings: Set<UUID> = []
     @Published var bindingsError: String?
+    @Published var testStatus: String?
+
+    /// The active profile's bindings. Every change is applied live and saved to the profile file.
+    @Published var bindings: [KeyBinding] = [] {
+        didSet {
+            engine.bindings = bindings
+            if !isLoadingProfile { saveActiveProfile() }
+            activeBindings = []
+        }
+    }
+    @Published var profiles: [String] = []
+    @Published var activeProfile: String = ProfileStore.activeName {
+        didSet {
+            guard activeProfile != oldValue else { return }
+            ProfileStore.activeName = activeProfile
+            loadActiveProfile()
+        }
+    }
 
     let camera = CameraManager()
     private let smoother = PoseSmoother()
@@ -47,6 +64,7 @@ final class AppModel: ObservableObject {
     private var lastPoseTime: CFTimeInterval = 0
     private var armTask: Task<Void, Never>?
     private var hotkeyMonitors: [Any] = []
+    private var isLoadingProfile = false
 
     /// Keep keys as they are through brief tracking dropouts shorter than this.
     private let dropoutGrace: CFTimeInterval = 0.3
@@ -56,7 +74,7 @@ final class AppModel: ObservableObject {
             let time = CACurrentMediaTime()
             Task { @MainActor in self?.handle(pose: pose, size: size, time: time) }
         }
-        reloadBindings()
+        reloadProfiles()
         installHotkey()
         Task { await start() }
     }
@@ -99,7 +117,9 @@ final class AppModel: ObservableObject {
     private func updateOutput(hasPose: Bool, time: CFTimeInterval) {
         guard armState == .armed, calibrationState == .idle else {
             if !engine.active.isEmpty { engine.releaseAll() }
-            syncActive()
+            // Disarmed: still light up bindings so gestures can be practised without sending keys.
+            let preview = hasPose ? engine.preview(features: features) : []
+            if activeBindings != preview { activeBindings = preview }
             return
         }
         if hasPose {
@@ -108,10 +128,6 @@ final class AppModel: ObservableObject {
         } else if time - lastPoseTime > dropoutGrace {
             engine.releaseAll()
         }
-        syncActive()
-    }
-
-    private func syncActive() {
         if activeBindings != engine.active { activeBindings = engine.active }
     }
 
@@ -146,7 +162,7 @@ final class AppModel: ObservableObject {
         armTask = nil
         armState = .disarmed
         engine.releaseAll()
-        syncActive()
+        activeBindings = []
         NSSound(named: "Bottle")?.play()
     }
 
@@ -171,7 +187,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    @Published var testStatus: String?
+    // MARK: Test
 
     /// Types "hello" into the frontmost app after 3 s – checks key output independently of gestures.
     func sendTestKeys() {
@@ -189,28 +205,117 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: Bindings
+    // MARK: Profiles
 
-    func reloadBindings() {
-        switch BindingStore.load() {
+    /// Re-reads the profile list and the active profile's file from disk.
+    func reloadProfiles() {
+        ProfileStore.migrateIfNeeded()
+        profiles = ProfileStore.list()
+        if !profiles.contains(activeProfile), let first = profiles.first {
+            activeProfile = first
+            ProfileStore.activeName = first
+        }
+        // Load explicitly: property observers don't run when this is called from init.
+        loadActiveProfile()
+    }
+
+    private func loadActiveProfile() {
+        switch ProfileStore.load(activeProfile) {
         case .success(let loaded):
+            isLoadingProfile = true
             bindings = loaded
             engine.bindings = loaded
+            isLoadingProfile = false
             bindingsError = nil
         case .failure(let error):
-            bindingsError = "bindings.json couldn't be read: \(error.localizedDescription)"
+            bindingsError = "Profile \"\(activeProfile)\" couldn't be read: \(error.localizedDescription)"
         }
-        syncActive()
     }
 
-    func openBindingsFile() {
-        _ = BindingStore.load()
-        NSWorkspace.shared.open(BindingStore.fileURL)
+    private func saveActiveProfile() {
+        do {
+            try ProfileStore.save(bindings, as: activeProfile)
+            bindingsError = nil
+        } catch {
+            bindingsError = "Couldn't save profile: \(error.localizedDescription)"
+        }
     }
 
-    func resetBindingsToDefaults() {
-        BindingStore.writeDefaults()
-        reloadBindings()
+    func createProfile(named proposed: String, copyingCurrent: Bool) {
+        let name = ProfileStore.uniqueName(proposed)
+        do {
+            try ProfileStore.save(copyingCurrent ? bindings : ProfileStore.defaults, as: name)
+            profiles = ProfileStore.list()
+            activeProfile = name
+        } catch {
+            bindingsError = "Couldn't create profile: \(error.localizedDescription)"
+        }
+    }
+
+    func renameActiveProfile(to proposed: String) {
+        let trimmed = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != activeProfile else { return }
+        let name = ProfileStore.uniqueName(trimmed)
+        do {
+            try ProfileStore.rename(activeProfile, to: name)
+            profiles = ProfileStore.list()
+            activeProfile = name
+        } catch {
+            bindingsError = "Couldn't rename profile: \(error.localizedDescription)"
+        }
+    }
+
+    func deleteActiveProfile() {
+        guard profiles.count > 1 else { return }
+        ProfileStore.delete(activeProfile)
+        profiles = ProfileStore.list()
+        if let first = profiles.first { activeProfile = first }
+    }
+
+    func resetActiveProfileToDefaults() {
+        bindings = ProfileStore.defaults
+    }
+
+    func revealProfileInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([ProfileStore.url(for: activeProfile)])
+    }
+
+    func openActiveProfileFile() {
+        NSWorkspace.shared.open(ProfileStore.url(for: activeProfile))
+    }
+
+    // MARK: Binding edits
+
+    @discardableResult
+    func addBinding() -> UUID {
+        let binding = KeyBinding(name: "New binding", key: "1", mode: "tap", cooldown: 0.8, enabled: true,
+                                 conditions: [Condition(feature: "rightArmRaise", op: ">", on: 0.3, off: 0.15)])
+        bindings.append(binding)
+        return binding.id
+    }
+
+    @discardableResult
+    func duplicateBinding(_ id: UUID) -> UUID? {
+        guard let index = bindings.firstIndex(where: { $0.id == id }) else { return nil }
+        var copy = bindings[index]
+        copy.id = UUID()
+        copy.name += " copy"
+        copy.conditions = copy.conditions.map { var c = $0; c.id = UUID(); return c }
+        bindings.insert(copy, at: index + 1)
+        return copy.id
+    }
+
+    func deleteBinding(_ id: UUID) {
+        bindings.removeAll { $0.id == id }
+    }
+
+    /// Thresholds from a pose: `on` 70% and `off` 45% of the way from your neutral stance to the pose.
+    func thresholds(forCapturedValue value: Double, feature: String) -> (op: String, on: Double, off: Double)? {
+        let neutral = calibration?.neutral?[feature] ?? 0
+        let delta = value - neutral
+        guard abs(delta) > 0.02 else { return nil }
+        func round2(_ x: Double) -> Double { (x * 100).rounded() / 100 }
+        return (delta > 0 ? ">" : "<", round2(neutral + 0.7 * delta), round2(neutral + 0.45 * delta))
     }
 
     // MARK: Calibration
@@ -235,7 +340,7 @@ final class AppModel: ObservableObject {
     }
 
     private func finishCalibration() {
-        if let result = Calibration.from(samples: calibrationSamples) {
+        if let result = Calibration.from(samples: calibrationSamples)?.withNeutral(from: calibrationSamples) {
             calibration = result
             result.save()
             calibrationState = .idle

@@ -4,33 +4,92 @@ import CoreGraphics
 /// One threshold test on a body readout, with hysteresis:
 /// ">" turns on above `on` and stays on while above `off` (off < on).
 /// "<" turns on below `on` and stays on while below `off` (off > on).
-struct Condition: Codable {
+struct Condition: Codable, Identifiable {
+    var id: UUID
     var feature: String
     var op: String
     var on: Double
     var off: Double
+
+    init(id: UUID = UUID(), feature: String, op: String, on: Double, off: Double) {
+        self.id = id
+        self.feature = feature
+        self.op = op
+        self.on = on
+        self.off = off
+    }
+
+    enum CodingKeys: String, CodingKey { case id, feature, op, on, off }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        feature = try c.decode(String.self, forKey: .feature)
+        op = try c.decodeIfPresent(String.self, forKey: .op) ?? ">"
+        on = try c.decode(Double.self, forKey: .on)
+        off = try c.decodeIfPresent(Double.self, forKey: .off) ?? on
+    }
 }
 
-struct Binding: Codable, Identifiable {
+/// A gesture → key mapping. (Named KeyBinding to stay clear of SwiftUI.Binding.)
+struct KeyBinding: Codable, Identifiable {
+    var id: UUID
     var name: String
-    var key: String
+    var key: String             // "W", "SPACE", "CTRL+A", …
     var mode: String            // "hold" or "tap"
     var cooldown: Double?       // tap only, seconds
     var enabled: Bool?
     var conditions: [Condition] // all must pass
 
-    var id: String { name }
     var isEnabled: Bool { enabled ?? true }
     var isTap: Bool { mode.lowercased() == "tap" }
+
+    init(id: UUID = UUID(), name: String, key: String, mode: String, cooldown: Double?, enabled: Bool?, conditions: [Condition]) {
+        self.id = id
+        self.name = name
+        self.key = key
+        self.mode = mode
+        self.cooldown = cooldown
+        self.enabled = enabled
+        self.conditions = conditions
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, key, mode, cooldown, enabled, conditions }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        key = try c.decode(String.self, forKey: .key)
+        mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "hold"
+        cooldown = try c.decodeIfPresent(Double.self, forKey: .cooldown)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled)
+        conditions = try c.decodeIfPresent([Condition].self, forKey: .conditions) ?? []
+    }
 }
 
 struct BindingConfig: Codable {
-    var bindings: [Binding]
+    var bindings: [KeyBinding]
 }
 
 extension BodyFeatures {
     static let featureNames = ["leanRight", "leanForward", "hipRise", "leftArmRaise", "rightArmRaise",
                                "leftArmOut", "rightArmOut", "handsApart", "legLift", "stepRate", "walking"]
+
+    /// Display name and a sensible range for each feature, for the editor.
+    static let featureInfo: [String: (label: String, range: ClosedRange<Double>)] = [
+        "leanRight": ("Lean right (+) / left (−)", -0.5...0.5),
+        "leanForward": ("Lean forward (+) / back (−)", -0.3...0.3),
+        "hipRise": ("Jump (+) / crouch (−)", -0.5...0.5),
+        "leftArmRaise": ("Left arm raise", -1.5...1.5),
+        "rightArmRaise": ("Right arm raise", -1.5...1.5),
+        "leftArmOut": ("Left arm out", -0.5...1.5),
+        "rightArmOut": ("Right arm out", -0.5...1.5),
+        "handsApart": ("Hands apart", 0...2.5),
+        "legLift": ("Leg lift left (+) / right (−)", -0.5...0.5),
+        "stepRate": ("Steps per second", 0...4),
+        "walking": ("Walking (0/1)", 0...1),
+    ]
 
     func value(named name: String) -> Double? {
         switch name {
@@ -50,68 +109,118 @@ extension BodyFeatures {
     }
 }
 
-enum BindingStore {
-    static var fileURL: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+/// Profiles are JSON files in ~/Library/Application Support/BodyPad/profiles/<name>.json.
+enum ProfileStore {
+    private static let activeKey = "BodyPad.activeProfile"
+
+    static var baseDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BodyPad", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("bindings.json")
     }
 
-    /// Loads bindings.json, writing the defaults first if it doesn't exist.
-    static func load() -> Result<[Binding], Error> {
-        let url = fileURL
-        if !FileManager.default.fileExists(atPath: url.path) {
-            writeDefaults()
+    static var directory: URL {
+        let dir = baseDirectory.appendingPathComponent("profiles", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    static var activeName: String {
+        get { UserDefaults.standard.string(forKey: activeKey) ?? "Default" }
+        set { UserDefaults.standard.set(newValue, forKey: activeKey) }
+    }
+
+    static func url(for name: String) -> URL {
+        directory.appendingPathComponent(name).appendingPathExtension("json")
+    }
+
+    static func list() -> [String] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }
+            .map { $0.deletingPathExtension().lastPathComponent }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    /// Makes sure at least one profile exists, carrying over the old single bindings.json.
+    static func migrateIfNeeded() {
+        guard list().isEmpty else { return }
+        let legacy = baseDirectory.appendingPathComponent("bindings.json")
+        if FileManager.default.fileExists(atPath: legacy.path) {
+            try? FileManager.default.copyItem(at: legacy, to: url(for: "Default"))
+        } else {
+            try? save(defaults, as: "Default")
         }
+    }
+
+    static func load(_ name: String) -> Result<[KeyBinding], Error> {
         do {
-            let data = try Data(contentsOf: url)
+            let data = try Data(contentsOf: url(for: name))
             return .success(try JSONDecoder().decode(BindingConfig.self, from: data).bindings)
         } catch {
             return .failure(error)
         }
     }
 
-    static func writeDefaults() {
+    static func save(_ bindings: [KeyBinding], as name: String) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(BindingConfig(bindings: defaults)) {
-            try? data.write(to: fileURL)
-        }
+        let data = try encoder.encode(BindingConfig(bindings: bindings))
+        try data.write(to: url(for: name), options: .atomic)
     }
 
-    static let defaults: [Binding] = [
-        Binding(name: "Forward", key: "W", mode: "hold", cooldown: nil, enabled: true,
-                conditions: [Condition(feature: "leanForward", op: ">", on: 0.12, off: 0.08)]),
-        Binding(name: "Walk in place", key: "W", mode: "hold", cooldown: nil, enabled: true,
-                conditions: [Condition(feature: "walking", op: ">", on: 0.5, off: 0.5)]),
-        Binding(name: "Back", key: "S", mode: "hold", cooldown: nil, enabled: true,
-                conditions: [Condition(feature: "leanForward", op: "<", on: -0.12, off: -0.08)]),
-        Binding(name: "Turn left", key: "A", mode: "hold", cooldown: nil, enabled: true,
-                conditions: [Condition(feature: "leanRight", op: "<", on: -0.15, off: -0.10)]),
-        Binding(name: "Turn right", key: "D", mode: "hold", cooldown: nil, enabled: true,
-                conditions: [Condition(feature: "leanRight", op: ">", on: 0.15, off: 0.10)]),
-        Binding(name: "Jump", key: "SPACE", mode: "tap", cooldown: 0.6, enabled: true,
-                conditions: [Condition(feature: "hipRise", op: ">", on: 0.15, off: 0.08)]),
-        Binding(name: "Right arm up", key: "1", mode: "tap", cooldown: 0.8, enabled: true,
-                conditions: [Condition(feature: "rightArmRaise", op: ">", on: 0.3, off: 0.15),
-                             Condition(feature: "leftArmRaise", op: "<", on: 0.0, off: 0.15)]),
-        Binding(name: "Left arm up", key: "2", mode: "tap", cooldown: 0.8, enabled: true,
-                conditions: [Condition(feature: "leftArmRaise", op: ">", on: 0.3, off: 0.15),
-                             Condition(feature: "rightArmRaise", op: "<", on: 0.0, off: 0.15)]),
-        Binding(name: "Right arm out", key: "3", mode: "tap", cooldown: 0.8, enabled: true,
-                conditions: [Condition(feature: "rightArmOut", op: ">", on: 0.8, off: 0.6),
-                             Condition(feature: "rightArmRaise", op: "<", on: 0.3, off: 0.4)]),
-        Binding(name: "Left arm out", key: "4", mode: "tap", cooldown: 0.8, enabled: true,
-                conditions: [Condition(feature: "leftArmOut", op: ">", on: 0.8, off: 0.6),
-                             Condition(feature: "leftArmRaise", op: "<", on: 0.3, off: 0.4)]),
-        Binding(name: "Both arms up", key: "5", mode: "tap", cooldown: 1.0, enabled: true,
-                conditions: [Condition(feature: "leftArmRaise", op: ">", on: 0.3, off: 0.15),
-                             Condition(feature: "rightArmRaise", op: ">", on: 0.3, off: 0.15)]),
-        Binding(name: "Hands together", key: "TAB", mode: "tap", cooldown: 0.6, enabled: true,
-                conditions: [Condition(feature: "handsApart", op: "<", on: 0.25, off: 0.4)]),
-        Binding(name: "Crouch (interact/loot)", key: "CTRL+A", mode: "tap", cooldown: 1.0, enabled: true,
-                conditions: [Condition(feature: "hipRise", op: "<", on: -0.2, off: -0.1)]),
+    static func delete(_ name: String) {
+        try? FileManager.default.removeItem(at: url(for: name))
+    }
+
+    static func rename(_ old: String, to new: String) throws {
+        try FileManager.default.moveItem(at: url(for: old), to: url(for: new))
+    }
+
+    /// Strips characters that can't go in a file name and makes the name unique.
+    static func uniqueName(_ proposed: String) -> String {
+        let cleaned = proposed
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = cleaned.isEmpty ? "Profile" : cleaned
+        let existing = Set(list().map { $0.lowercased() })
+        if !existing.contains(base.lowercased()) { return base }
+        var n = 2
+        while existing.contains("\(base) \(n)".lowercased()) { n += 1 }
+        return "\(base) \(n)"
+    }
+
+    static let defaults: [KeyBinding] = [
+        KeyBinding(name: "Walk in place", key: "W", mode: "hold", cooldown: nil, enabled: true,
+                   conditions: [Condition(feature: "walking", op: ">", on: 0.5, off: 0.5)]),
+        KeyBinding(name: "Forward", key: "W", mode: "hold", cooldown: nil, enabled: true,
+                   conditions: [Condition(feature: "leanForward", op: ">", on: 0.12, off: 0.08)]),
+        KeyBinding(name: "Back", key: "S", mode: "hold", cooldown: nil, enabled: true,
+                   conditions: [Condition(feature: "leanForward", op: "<", on: -0.12, off: -0.08)]),
+        KeyBinding(name: "Turn left", key: "A", mode: "hold", cooldown: nil, enabled: true,
+                   conditions: [Condition(feature: "leanRight", op: "<", on: -0.15, off: -0.10)]),
+        KeyBinding(name: "Turn right", key: "D", mode: "hold", cooldown: nil, enabled: true,
+                   conditions: [Condition(feature: "leanRight", op: ">", on: 0.15, off: 0.10)]),
+        KeyBinding(name: "Jump", key: "SPACE", mode: "tap", cooldown: 0.6, enabled: true,
+                   conditions: [Condition(feature: "hipRise", op: ">", on: 0.15, off: 0.08)]),
+        KeyBinding(name: "Right arm up", key: "1", mode: "tap", cooldown: 0.8, enabled: true,
+                   conditions: [Condition(feature: "rightArmRaise", op: ">", on: 0.3, off: 0.15),
+                                Condition(feature: "leftArmRaise", op: "<", on: 0.0, off: 0.15)]),
+        KeyBinding(name: "Left arm up", key: "2", mode: "tap", cooldown: 0.8, enabled: true,
+                   conditions: [Condition(feature: "leftArmRaise", op: ">", on: 0.3, off: 0.15),
+                                Condition(feature: "rightArmRaise", op: "<", on: 0.0, off: 0.15)]),
+        KeyBinding(name: "Right arm out", key: "3", mode: "tap", cooldown: 0.8, enabled: true,
+                   conditions: [Condition(feature: "rightArmOut", op: ">", on: 0.8, off: 0.6),
+                                Condition(feature: "rightArmRaise", op: "<", on: 0.3, off: 0.4)]),
+        KeyBinding(name: "Left arm out", key: "4", mode: "tap", cooldown: 0.8, enabled: true,
+                   conditions: [Condition(feature: "leftArmOut", op: ">", on: 0.8, off: 0.6),
+                                Condition(feature: "leftArmRaise", op: "<", on: 0.3, off: 0.4)]),
+        KeyBinding(name: "Both arms up", key: "5", mode: "tap", cooldown: 1.0, enabled: true,
+                   conditions: [Condition(feature: "leftArmRaise", op: ">", on: 0.3, off: 0.15),
+                                Condition(feature: "rightArmRaise", op: ">", on: 0.3, off: 0.15)]),
+        KeyBinding(name: "Hands together", key: "TAB", mode: "tap", cooldown: 0.6, enabled: true,
+                   conditions: [Condition(feature: "handsApart", op: "<", on: 0.25, off: 0.4)]),
+        KeyBinding(name: "Crouch (interact/loot)", key: "CTRL+A", mode: "tap", cooldown: 1.0, enabled: true,
+                   conditions: [Condition(feature: "hipRise", op: "<", on: -0.2, off: -0.1)]),
     ]
 }
 
@@ -119,11 +228,11 @@ enum BindingStore {
 /// Several hold bindings may share a key (e.g. lean forward and walk in place both hold W):
 /// the key stays down while any of them is active.
 final class BindingEngine {
-    var bindings: [Binding] = [] {
+    var bindings: [KeyBinding] = [] {
         didSet { releaseAll() }
     }
-    private(set) var active: Set<String> = []
-    private var lastFired: [String: Double] = [:]
+    private(set) var active: Set<UUID> = []
+    private var lastFired: [UUID: Double] = [:]
     private var heldByEngine: Set<KeyCombo> = []
     private let output: KeyOutput
 
@@ -131,22 +240,33 @@ final class BindingEngine {
         self.output = output
     }
 
+    /// Which bindings would fire right now, without sending keys (for practising while disarmed).
+    func preview(features: BodyFeatures) -> Set<UUID> {
+        var result: Set<UUID> = []
+        for binding in bindings where binding.isEnabled {
+            if Self.passes(binding.conditions, features: features, wasActive: active.contains(binding.id)) {
+                result.insert(binding.id)
+            }
+        }
+        return result
+    }
+
     func update(features: BodyFeatures, time: Double) {
         var wantedHolds: Set<KeyCombo> = []
 
         for binding in bindings where binding.isEnabled {
             guard let combo = KeyCombo(binding.key) else { continue }
-            let wasActive = active.contains(binding.name)
+            let wasActive = active.contains(binding.id)
             let isActive = Self.passes(binding.conditions, features: features, wasActive: wasActive)
 
-            if isActive { active.insert(binding.name) } else { active.remove(binding.name) }
+            if isActive { active.insert(binding.id) } else { active.remove(binding.id) }
 
             if binding.isTap {
                 if isActive && !wasActive {
-                    let last = lastFired[binding.name] ?? -Double.infinity
+                    let last = lastFired[binding.id] ?? -Double.infinity
                     if time - last >= (binding.cooldown ?? 0.5) {
                         output.tap(combo)
-                        lastFired[binding.name] = time
+                        lastFired[binding.id] = time
                     }
                 }
             } else if isActive {
@@ -165,7 +285,7 @@ final class BindingEngine {
         heldByEngine.removeAll()
     }
 
-    private static func passes(_ conditions: [Condition], features: BodyFeatures, wasActive: Bool) -> Bool {
+    static func passes(_ conditions: [Condition], features: BodyFeatures, wasActive: Bool) -> Bool {
         guard !conditions.isEmpty else { return false }
         for c in conditions {
             guard let v = features.value(named: c.feature) else { return false }

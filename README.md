@@ -66,9 +66,19 @@ All held keys are released when you disarm, quit, recalibrate, or tracking is lo
 
 "Left" and "right" always mean **your** left and right.
 
-## Customising bindings
+## Profiles and the bindings editor
 
-Click **Edit file** to open `~/Library/Application Support/BodyPad/bindings.json`, edit, then click **Reload** – no rebuild needed. **Defaults** restores the built-in set (overwriting your edits).
+Click **Edit…** in the Bindings section to open the editor window.
+
+- **Profiles** – keep a set of bindings per class, character or game. Switch profiles from the main window or the editor (disarm first). The **⋯** menu creates, duplicates, renames, resets and deletes profiles.
+- **Bindings** – add, duplicate, delete and drag to reorder. Each binding has a name, a key (type it or click **Record** and press it, modifiers included), hold or tap mode, and a cooldown for taps.
+- **Conditions** – pick a body measurement, above/below, and the on/off thresholds. A live bar shows the trigger zone (green), the on line (green), the off line (orange) and where you are right now.
+- **Set from pose** – gives you 3 seconds to strike the pose, then sets the thresholds 70% (on) and 45% (off) of the way from your calibrated neutral stance to the pose. Calibrate first so the neutral stance is known.
+- Edits apply instantly and save automatically. The bindings list lights up while you hold a pose, even when disarmed, so you can practise safely.
+
+Profiles are stored as JSON in `~/Library/Application Support/BodyPad/profiles/<name>.json` (**⋯ › Open JSON file** to edit by hand, then **⋯ › Reload from disk**). An older single `bindings.json` is carried over as the **Default** profile.
+
+### Binding format
 
 ```json
 {
@@ -119,7 +129,8 @@ Camera ─▶ Vision body pose ─▶ One Euro smoothing ─▶ features ─▶ 
 | `Pose.swift` | Joint and skeleton model |
 | `Smoothing.swift` | One Euro filter per joint |
 | `Features.swift` | Calibration and body measurements |
-| `Bindings.swift` | Binding config, defaults, and the engine that fires keys |
+| `Bindings.swift` | Binding model, profile storage, defaults, and the engine that fires keys |
+| `BindingsEditor.swift` | Bindings window: profiles, binding detail, conditions, key recorder, pose capture |
 | `KeyOutput.swift` | Synthetic keyboard events with modifier support |
 | `AppModel.swift` | Wires it together: arming, hotkey, calibration flow |
 | `ContentView.swift`, `FeaturePanel.swift` | UI: camera preview, skeleton overlay, readouts, bindings |
@@ -133,7 +144,7 @@ Camera ─▶ Vision body pose ─▶ One Euro smoothing ─▶ features ─▶ 
 ## Roadmap
 
 - [x] Walk-in-place step detection for forward movement
-- [ ] In-app bindings editor and profiles
+- [x] In-app bindings editor and profiles
 - [ ] Arms-crossed pose to pause
 - [ ] Mouse look / camera control
 - [ ] Virtual gamepad for analog movement (needs a DriverKit extension)
