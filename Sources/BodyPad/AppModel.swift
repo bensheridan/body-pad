@@ -41,6 +41,7 @@ final class AppModel: ObservableObject {
     let camera = CameraManager()
     private let smoother = PoseSmoother()
     private let engine = BindingEngine()
+    private let steps = StepDetector()
     private var frameTimes: [CFTimeInterval] = []
     private var calibrationSamples: [Pose] = []
     private var lastPoseTime: CFTimeInterval = 0
@@ -77,7 +78,11 @@ final class AppModel: ObservableObject {
     private func handle(pose rawPose: Pose?, size: CGSize, time: CFTimeInterval) {
         let smoothed = smoother.smooth(rawPose, at: time)
         pose = smoothed
-        features = smoothed.map { FeatureExtractor.compute($0, calibration: calibration) } ?? BodyFeatures()
+        var f = smoothed.map { FeatureExtractor.compute($0, calibration: calibration) } ?? BodyFeatures()
+        let step = steps.update(legLift: f.legLift, time: time)
+        f.walking = step.walking ? 1 : 0
+        f.stepRate = step.stepRate
+        features = f
 
         if calibrationState == .capturing, let smoothed {
             calibrationSamples.append(smoothed)

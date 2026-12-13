@@ -59,7 +59,9 @@ struct BodyFeatures {
     var leftArmOut: Double?     // + wrist out to the side, away from the body
     var rightArmOut: Double?
     var handsApart: Double?     // distance between wrists; small = hands together
-    var kneeLift: Double?       // + left knee higher, - right knee higher
+    var legLift: Double?        // + left leg higher, - right leg higher (ankles, falling back to knees)
+    var stepRate: Double?       // alternating steps per second, from the step detector
+    var walking: Double?        // 1 while stepping in place, else 0
 
     struct Row {
         let label: String
@@ -79,7 +81,9 @@ struct BodyFeatures {
         Row("L arm out", \.leftArmOut, -0.5...1.5),
         Row("R arm out", \.rightArmOut, -0.5...1.5),
         Row("Hands apart", \.handsApart, 0...2.5),
-        Row("Knee lift L/R", \.kneeLift, -0.5...0.5),
+        Row("Leg lift L/R", \.legLift, -0.5...0.5),
+        Row("Steps/sec", \.stepRate, 0...4),
+        Row("Walking", \.walking, 0...1),
     ]
 }
 
@@ -126,8 +130,10 @@ enum FeatureExtractor {
         if let lw = pose[.leftWrist], let rw = pose[.rightWrist] {
             f.handsApart = Geometry.distance(Geometry.P(x: lw.x, y: lw.y), Geometry.P(x: rw.x, y: rw.y)) / unit
         }
-        if let lk = pose[.leftKnee], let rk = pose[.rightKnee] {
-            f.kneeLift = (rk.y - lk.y) / unit
+        if let la = pose[.leftAnkle], let ra = pose[.rightAnkle] {
+            f.legLift = (ra.y - la.y) / unit
+        } else if let lk = pose[.leftKnee], let rk = pose[.rightKnee] {
+            f.legLift = (rk.y - lk.y) / unit
         }
         return f
     }
@@ -139,4 +145,35 @@ enum Geometry {
     static func mid(_ a: Pose.Point, _ b: Pose.Point) -> P { P(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
     static func distance(_ a: P, _ b: P) -> Double { hypot(a.x - b.x, a.y - b.y) }
     static func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
+}
+
+/// Detects stepping in place: a step is counted each time the raised leg switches sides.
+/// Walking needs at least two steps, and stops if no step has come for `walkTimeout`.
+final class StepDetector {
+    var liftThreshold = 0.10
+    var walkTimeout = 0.8
+    var window = 2.0
+
+    private var lastSide = 0
+    private var stepTimes: [Double] = []
+
+    func reset() {
+        lastSide = 0
+        stepTimes.removeAll()
+    }
+
+    func update(legLift: Double?, time: Double) -> (walking: Bool, stepRate: Double) {
+        if let lift = legLift {
+            let side = lift > liftThreshold ? 1 : (lift < -liftThreshold ? -1 : 0)
+            if side != 0 && side != lastSide {
+                stepTimes.append(time)
+                lastSide = side
+            }
+        }
+        stepTimes.removeAll { time - $0 > window }
+        let recent = stepTimes.last.map { time - $0 < walkTimeout } ?? false
+        let walking = recent && stepTimes.count >= 2
+        if !walking && !recent { lastSide = 0 }
+        return (walking, Double(stepTimes.count) / window)
+    }
 }

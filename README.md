@@ -54,6 +54,7 @@ All held keys are released when you disarm, quit, recalibrate, or tracking is lo
 
 | Body | Key | WoW default |
 |---|---|---|
+| Walk in place | W (hold) | Run |
 | Lean forward / back | W / S (hold) | Run / backpedal |
 | Lean left / right | A / D (hold) | Turn |
 | Jump | Space | Jump |
@@ -90,7 +91,7 @@ Click **Edit file** to open `~/Library/Application Support/BodyPad/bindings.json
 
 ### Features
 
-All values are in **torso lengths** (shoulders to hips), relative to your calibrated stance.
+Distance values are in **torso lengths** (shoulders to hips), relative to your calibrated stance.
 
 | Feature | Meaning |
 |---|---|
@@ -100,7 +101,9 @@ All values are in **torso lengths** (shoulders to hips), relative to your calibr
 | `leftArmRaise` / `rightArmRaise` | + wrist above shoulder |
 | `leftArmOut` / `rightArmOut` | + wrist out to the side |
 | `handsApart` | distance between wrists – small means hands together |
-| `kneeLift` | + left knee higher, − right knee higher |
+| `legLift` | + left leg higher, − right leg higher (ankles, falling back to knees) |
+| `stepRate` | alternating steps per second |
+| `walking` | 1 while stepping in place, else 0 |
 
 ## How it works
 
@@ -129,7 +132,7 @@ Camera ─▶ Vision body pose ─▶ One Euro smoothing ─▶ features ─▶ 
 
 ## Roadmap
 
-- [ ] Walk-in-place step detection for forward movement
+- [x] Walk-in-place step detection for forward movement
 - [ ] In-app bindings editor and profiles
 - [ ] Arms-crossed pose to pause
 - [ ] Mouse look / camera control

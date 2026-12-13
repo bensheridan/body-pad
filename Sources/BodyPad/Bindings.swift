@@ -30,7 +30,7 @@ struct BindingConfig: Codable {
 
 extension BodyFeatures {
     static let featureNames = ["leanRight", "leanForward", "hipRise", "leftArmRaise", "rightArmRaise",
-                               "leftArmOut", "rightArmOut", "handsApart", "kneeLift"]
+                               "leftArmOut", "rightArmOut", "handsApart", "legLift", "stepRate", "walking"]
 
     func value(named name: String) -> Double? {
         switch name {
@@ -42,7 +42,9 @@ extension BodyFeatures {
         case "leftArmOut": return leftArmOut
         case "rightArmOut": return rightArmOut
         case "handsApart": return handsApart
-        case "kneeLift": return kneeLift
+        case "legLift": return legLift
+        case "stepRate": return stepRate
+        case "walking": return walking
         default: return nil
         }
     }
@@ -81,6 +83,8 @@ enum BindingStore {
     static let defaults: [Binding] = [
         Binding(name: "Forward", key: "W", mode: "hold", cooldown: nil, enabled: true,
                 conditions: [Condition(feature: "leanForward", op: ">", on: 0.12, off: 0.08)]),
+        Binding(name: "Walk in place", key: "W", mode: "hold", cooldown: nil, enabled: true,
+                conditions: [Condition(feature: "walking", op: ">", on: 0.5, off: 0.5)]),
         Binding(name: "Back", key: "S", mode: "hold", cooldown: nil, enabled: true,
                 conditions: [Condition(feature: "leanForward", op: "<", on: -0.12, off: -0.08)]),
         Binding(name: "Turn left", key: "A", mode: "hold", cooldown: nil, enabled: true,
@@ -112,12 +116,15 @@ enum BindingStore {
 }
 
 /// Turns body readouts into key presses.
+/// Several hold bindings may share a key (e.g. lean forward and walk in place both hold W):
+/// the key stays down while any of them is active.
 final class BindingEngine {
     var bindings: [Binding] = [] {
         didSet { releaseAll() }
     }
     private(set) var active: Set<String> = []
     private var lastFired: [String: Double] = [:]
+    private var heldByEngine: Set<KeyCombo> = []
     private let output: KeyOutput
 
     init(output: KeyOutput = .shared) {
@@ -125,32 +132,37 @@ final class BindingEngine {
     }
 
     func update(features: BodyFeatures, time: Double) {
+        var wantedHolds: Set<KeyCombo> = []
+
         for binding in bindings where binding.isEnabled {
-            guard let code = KeyCombo(binding.key) else { continue }
+            guard let combo = KeyCombo(binding.key) else { continue }
             let wasActive = active.contains(binding.name)
             let isActive = Self.passes(binding.conditions, features: features, wasActive: wasActive)
 
-            if isActive && !wasActive {
-                active.insert(binding.name)
-                if binding.isTap {
+            if isActive { active.insert(binding.name) } else { active.remove(binding.name) }
+
+            if binding.isTap {
+                if isActive && !wasActive {
                     let last = lastFired[binding.name] ?? -Double.infinity
                     if time - last >= (binding.cooldown ?? 0.5) {
-                        output.tap(code)
+                        output.tap(combo)
                         lastFired[binding.name] = time
                     }
-                } else {
-                    output.down(code)
                 }
-            } else if !isActive && wasActive {
-                active.remove(binding.name)
-                if !binding.isTap { output.up(code) }
+            } else if isActive {
+                wantedHolds.insert(combo)
             }
         }
+
+        for combo in heldByEngine.subtracting(wantedHolds) { output.up(combo) }
+        for combo in wantedHolds.subtracting(heldByEngine) { output.down(combo) }
+        heldByEngine = wantedHolds
     }
 
     func releaseAll() {
         output.releaseAll()
         active.removeAll()
+        heldByEngine.removeAll()
     }
 
     private static func passes(_ conditions: [Condition], features: BodyFeatures, wasActive: Bool) -> Bool {
