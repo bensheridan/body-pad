@@ -325,6 +325,7 @@ final class AppModel: ObservableObject {
     /// Re-reads the profile list and the active profile's file from disk.
     func reloadProfiles() {
         ProfileStore.migrateIfNeeded()
+        ProfileStore.seedTemplatesIfNeeded()
         profiles = ProfileStore.list()
         if !profiles.contains(activeProfile), let first = profiles.first {
             activeProfile = first
@@ -362,6 +363,18 @@ final class AppModel: ObservableObject {
         let name = ProfileStore.uniqueName(proposed)
         do {
             let config = copyingCurrent ? BindingConfig(bindings: bindings, axes: axes) : ProfileStore.defaultConfig
+            try ProfileStore.save(config, as: name)
+            profiles = ProfileStore.list()
+            activeProfile = name
+        } catch {
+            bindingsError = "Couldn't create profile: \(error.localizedDescription)"
+        }
+    }
+
+    func createProfile(fromTemplate template: String) {
+        guard let config = ProfileStore.template(named: template) else { return }
+        let name = ProfileStore.uniqueName(template)
+        do {
             try ProfileStore.save(config, as: name)
             profiles = ProfileStore.list()
             activeProfile = name

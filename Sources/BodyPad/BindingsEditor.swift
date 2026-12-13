@@ -109,6 +109,11 @@ struct BindingsEditor: View {
                 }
                 .disabled(model.armState != .disarmed)
                 Menu {
+                    Menu("New from template") {
+                        ForEach(ProfileStore.templateNames, id: \.self) { name in
+                            Button(name) { model.createProfile(fromTemplate: name) }
+                        }
+                    }
                     Button("New from defaults…") { startAlert(.new) }
                     Button("Duplicate…") { startAlert(.duplicate) }
                     Button("Rename…") { startAlert(.rename) }

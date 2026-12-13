@@ -247,6 +247,49 @@ enum ProfileStore {
         BindingConfig(bindings: defaults, axes: defaultAxes)
     }
 
+    /// Ready-made profiles. Each is added once (on first launch after it appears);
+    /// deleting one doesn't bring it back, but it can be re-created from the template menu.
+    static let templateNames = ["Default", "Analog"]
+
+    static func template(named name: String) -> BindingConfig? {
+        switch name {
+        case "Default": return defaultConfig
+        case "Analog": return analogConfig
+        default: return nil
+        }
+    }
+
+    /// Analog turning: leaning drives the mouse with the right button held, so in WoW your
+    /// character turns at a speed proportional to the lean. A/D turning is kept but switched off
+    /// (with the right button held, WoW makes A/D strafe instead).
+    static var analogConfig: BindingConfig {
+        let bindings = defaults.map { binding -> KeyBinding in
+            var b = binding
+            b.id = UUID()
+            b.conditions = b.conditions.map { c -> Condition in
+                var copy = c
+                copy.id = UUID()
+                return copy
+            }
+            if b.key == "A" || b.key == "D" { b.enabled = false }
+            return b
+        }
+        let turn = AxisBinding(name: "Turn (lean, analog)", enabled: true, feature: "leanRight", axis: "x",
+                               deadZone: 0.06, saturation: 0.25, speed: 1200, holdButton: "RMB")
+        return BindingConfig(bindings: bindings, axes: [turn] + defaultAxes)
+    }
+
+    static func seedTemplatesIfNeeded() {
+        for name in templateNames {
+            let key = "BodyPad.seededTemplate.\(name)"
+            guard !UserDefaults.standard.bool(forKey: key) else { continue }
+            if !FileManager.default.fileExists(atPath: url(for: name).path), let config = template(named: name) {
+                try? save(config, as: name)
+            }
+            UserDefaults.standard.set(true, forKey: key)
+        }
+    }
+
     /// Head look, off by default. With "RMB" held, WoW turns your character with the mouse.
     static let defaultAxes: [AxisBinding] = [
         AxisBinding(name: "Look left/right (head turn)", enabled: false, feature: "headYaw", axis: "x",

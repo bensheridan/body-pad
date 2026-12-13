@@ -95,6 +95,12 @@ Mouse look bindings turn a body measurement into continuous mouse movement – f
 
 Mouse look needs a calibration that includes neutral values – recalibrate if the editor asks you to. Hand position can be used too: `rightArmOut`/`rightArmRaise` make a joystick out of one arm.
 
+### The Analog profile
+
+A ready-made **Analog** profile turns your character in proportion to how far you lean, instead of the fixed-speed A/D turn. It's the default bindings plus a mouse look axis – *lean right/left → mouse left/right, holding the right button* – with A/D switched off (while the right button is held, WoW makes A/D strafe). Pick it from the profile menu; **⋯ › New from template** recreates it.
+
+Tuning: the dead zone (0.06) is how far you can lean before turning starts, full speed at 0.25, and top speed depends on your WoW mouse sensitivity – adjust *Top speed* to taste.
+
 Key bindings can also click mouse buttons: use `LMB`, `RMB` or `MMB` as the key (modifiers work, e.g. `SHIFT+LMB`).
 
 ### Binding format
