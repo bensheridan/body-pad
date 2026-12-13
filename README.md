@@ -1,0 +1,140 @@
+# BodyPad
+
+Play games with your body. BodyPad is a native macOS app that watches you through a camera, tracks your pose with Apple's Vision framework, and turns movements into keyboard input – lean to run, raise an arm to cast, crouch to loot.
+
+Built for World of Warcraft, but it sends ordinary key presses, so it works with any game or app that takes keyboard input.
+
+Everything runs on-device. Video never leaves your Mac.
+
+## Requirements
+
+- macOS 14 (Sonoma) or later, Apple Silicon recommended
+- Xcode command line tools (`xcode-select --install`) – Swift 5.9+
+- A camera: the built-in webcam works, but an iPhone via **Continuity Camera** is better for full-body framing from 2.5–3 m away
+- Optional: an Apple Development signing certificate (any free Apple ID in Xcode) so permissions survive rebuilds
+
+## Build and run
+
+```bash
+git clone https://github.com/bensheridan/body-pad.git
+cd body-pad
+./build.sh            # debug build, then launches the app
+./build.sh release    # optimised build
+./build.sh debug --no-run
+```
+
+`build.sh` compiles the Swift package, wraps it in `build/BodyPad.app` with the required `Info.plist`, signs it, and opens it. If an Apple Development identity is found it signs with that; otherwise it ad-hoc signs (and you'll have to re-grant Accessibility after each rebuild).
+
+You can also open `Package.swift` in Xcode to edit the code.
+
+## Permissions
+
+| Permission | Why | Where |
+|---|---|---|
+| Camera | Pose tracking | Prompted on first launch |
+| Accessibility | Sending key presses to other apps | Click **Grant Accessibility** in the app, then enable BodyPad in System Settings › Privacy & Security › Accessibility |
+
+If key output stops working after a rebuild, remove BodyPad from the Accessibility list with **−** and grant it again – macOS sometimes keeps a stale entry from an older build.
+
+## Using it
+
+1. **Pick a camera** from the dropdown and stand where you'll play, with your whole body in frame.
+2. **Calibrate** – stand still, arms by your sides, through the 3-2-1 countdown. This records your neutral stance; all readouts are measured relative to it. Recalibrate if you move the camera or where you stand.
+3. **Check the readouts** – the panel shows live values for each body measurement, and the Bindings list lights up green when a gesture is recognised (even while disarmed, so you can practise).
+4. **Arm** – press **Arm**, switch to the game during the 3-second countdown, and a "pop" sound means keys are live.
+5. **⌃⌥Space** arms/disarms from anywhere, including from inside the game.
+
+Use **Send test keys** to check key output independently of gestures – it types "hello" into the frontmost app.
+
+### Safety
+
+All held keys are released when you disarm, quit, recalibrate, or tracking is lost for more than 0.3 s. Shorter dropouts are ignored so movement doesn't stutter.
+
+## Default bindings
+
+| Body | Key | WoW default |
+|---|---|---|
+| Lean forward / back | W / S (hold) | Run / backpedal |
+| Lean left / right | A / D (hold) | Turn |
+| Jump | Space | Jump |
+| Right arm up / left arm up | 1 / 2 | Action bar 1 / 2 |
+| Right arm out / left arm out | 3 / 4 | Action bar 3 / 4 |
+| Both arms up | 5 | Action bar 5 |
+| Hands together | Tab | Target nearest enemy |
+| Crouch | Ctrl+A | Interact (set this keybind in WoW; loots with auto-loot) |
+
+"Left" and "right" always mean **your** left and right.
+
+## Customising bindings
+
+Click **Edit file** to open `~/Library/Application Support/BodyPad/bindings.json`, edit, then click **Reload** – no rebuild needed. **Defaults** restores the built-in set (overwriting your edits).
+
+```json
+{
+  "name": "Right arm up",
+  "key": "1",
+  "mode": "tap",
+  "cooldown": 0.8,
+  "enabled": true,
+  "conditions": [
+    { "feature": "rightArmRaise", "op": ">", "on": 0.3, "off": 0.15 },
+    { "feature": "leftArmRaise",  "op": "<", "on": 0.0, "off": 0.15 }
+  ]
+}
+```
+
+- **key** – a single key (`W`, `SPACE`, `TAB`, `ESCAPE`, `F1`…) or a combo (`CTRL+A`, `SHIFT+1`, `ALT+F`, `CMD+K`).
+- **mode** – `hold` keeps the key down while the gesture is held (movement); `tap` presses once when the gesture starts (abilities).
+- **cooldown** – minimum seconds between taps.
+- **conditions** – all must pass. Each has hysteresis: with `">"`, it turns on above `on` and stays on until it drops below `off` (and the reverse for `"<"`). This stops keys flickering at the threshold.
+
+### Features
+
+All values are in **torso lengths** (shoulders to hips), relative to your calibrated stance.
+
+| Feature | Meaning |
+|---|---|
+| `leanRight` | + leaning right, − leaning left |
+| `leanForward` | + toward the camera, − away (experimental – estimated from shoulder vs hip width; twisting also reads negative) |
+| `hipRise` | + jumping, − crouching |
+| `leftArmRaise` / `rightArmRaise` | + wrist above shoulder |
+| `leftArmOut` / `rightArmOut` | + wrist out to the side |
+| `handsApart` | distance between wrists – small means hands together |
+| `kneeLift` | + left knee higher, − right knee higher |
+
+## How it works
+
+```
+Camera ─▶ Vision body pose ─▶ One Euro smoothing ─▶ features ─▶ bindings engine ─▶ CGEvent key presses
+(AVFoundation)  (19 joints, 2D)     (per joint)       (vs calibration)  (hysteresis, cooldowns)   (frontmost app)
+```
+
+| File | Role |
+|---|---|
+| `CameraManager.swift` | Capture session, camera selection, runs pose estimation per frame |
+| `PoseEstimator.swift` | `VNDetectHumanBodyPoseRequest`, picks the most confident person |
+| `Pose.swift` | Joint and skeleton model |
+| `Smoothing.swift` | One Euro filter per joint |
+| `Features.swift` | Calibration and body measurements |
+| `Bindings.swift` | Binding config, defaults, and the engine that fires keys |
+| `KeyOutput.swift` | Synthetic keyboard events with modifier support |
+| `AppModel.swift` | Wires it together: arming, hotkey, calibration flow |
+| `ContentView.swift`, `FeaturePanel.swift` | UI: camera preview, skeleton overlay, readouts, bindings |
+
+## Tips
+
+- Use a wired HDMI connection to a TV rather than AirPlay – AirPlay adds noticeable lag on top of tracking.
+- Put the camera at the TV so you face both at once.
+- Good, even lighting improves tracking; avoid strong backlight from windows behind you.
+
+## Roadmap
+
+- [ ] Walk-in-place step detection for forward movement
+- [ ] In-app bindings editor and profiles
+- [ ] Arms-crossed pose to pause
+- [ ] Mouse look / camera control
+- [ ] Virtual gamepad for analog movement (needs a DriverKit extension)
+
+## A note on game rules
+
+BodyPad maps one gesture to one key press – it's an unusual input device, like an accessibility controller, not automation. Keep it that way: binding a single gesture to a sequence of actions would count as automation under most games' terms of service.
