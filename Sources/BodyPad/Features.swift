@@ -1,0 +1,142 @@
+import Foundation
+
+/// Your neutral stance, captured by the 3-second calibration.
+struct Calibration: Codable {
+    var hipMidY: Double
+    var torsoLength: Double           // shoulder-mid to hip-mid, used as the unit for everything
+    var shoulderHipWidthRatio: Double
+    var leanXOffset: Double           // shoulder-mid x minus hip-mid x when standing straight
+
+    private static let defaultsKey = "BodyPad.calibration"
+
+    static func load() -> Calibration? {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return nil }
+        return try? JSONDecoder().decode(Calibration.self, from: data)
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+        }
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+    }
+
+    /// Averages the samples captured while you stood still.
+    static func from(samples: [Pose]) -> Calibration? {
+        var hipYs: [Double] = [], torsos: [Double] = [], ratios: [Double] = [], offsets: [Double] = []
+        for pose in samples {
+            guard let ls = pose[.leftShoulder], let rs = pose[.rightShoulder],
+                  let lh = pose[.leftHip], let rh = pose[.rightHip] else { continue }
+            let s = Geometry.mid(ls, rs), h = Geometry.mid(lh, rh)
+            let hipWidth = abs(lh.x - rh.x)
+            guard hipWidth > 0.001 else { continue }
+            hipYs.append(h.y)
+            torsos.append(Geometry.distance(s, h))
+            ratios.append(abs(ls.x - rs.x) / hipWidth)
+            offsets.append(s.x - h.x)
+        }
+        guard hipYs.count >= 10 else { return nil }
+        return Calibration(
+            hipMidY: Geometry.mean(hipYs),
+            torsoLength: Geometry.mean(torsos),
+            shoulderHipWidthRatio: Geometry.mean(ratios),
+            leanXOffset: Geometry.mean(offsets)
+        )
+    }
+}
+
+/// Body measurements in "torso lengths", relative to your calibrated neutral stance.
+/// Left/right are YOUR left/right. Nil means the joints needed weren't visible.
+struct BodyFeatures {
+    var leanRight: Double?      // + leaning to your right, - to your left
+    var leanForward: Double?    // + toward the camera, - away (experimental: twisting also reads as negative)
+    var hipRise: Double?        // + jumping, - crouching
+    var leftArmRaise: Double?   // + wrist above shoulder
+    var rightArmRaise: Double?
+    var leftArmOut: Double?     // + wrist out to the side, away from the body
+    var rightArmOut: Double?
+    var handsApart: Double?     // distance between wrists; small = hands together
+    var kneeLift: Double?       // + left knee higher, - right knee higher
+
+    struct Row {
+        let label: String
+        let key: KeyPath<BodyFeatures, Double?>
+        let range: ClosedRange<Double>
+        init(_ label: String, _ key: KeyPath<BodyFeatures, Double?>, _ range: ClosedRange<Double>) {
+            self.label = label; self.key = key; self.range = range
+        }
+    }
+
+    static let rows: [Row] = [
+        Row("Lean right/left", \.leanRight, -0.5...0.5),
+        Row("Lean fwd/back", \.leanForward, -0.3...0.3),
+        Row("Jump/crouch", \.hipRise, -0.5...0.5),
+        Row("L arm raise", \.leftArmRaise, -1.5...1.5),
+        Row("R arm raise", \.rightArmRaise, -1.5...1.5),
+        Row("L arm out", \.leftArmOut, -0.5...1.5),
+        Row("R arm out", \.rightArmOut, -0.5...1.5),
+        Row("Hands apart", \.handsApart, 0...2.5),
+        Row("Knee lift L/R", \.kneeLift, -0.5...0.5),
+    ]
+}
+
+enum FeatureExtractor {
+    static func compute(_ pose: Pose, calibration: Calibration?) -> BodyFeatures {
+        var f = BodyFeatures()
+        let ls = pose[.leftShoulder], rs = pose[.rightShoulder]
+        let lh = pose[.leftHip], rh = pose[.rightHip]
+
+        let shoulderMid = (ls != nil && rs != nil) ? Geometry.mid(ls!, rs!) : nil
+        let hipMid = (lh != nil && rh != nil) ? Geometry.mid(lh!, rh!) : nil
+
+        // Unit of measurement: calibrated torso length, else the current one.
+        var unit = calibration?.torsoLength
+        if unit == nil, let s = shoulderMid, let h = hipMid { unit = Geometry.distance(s, h) }
+        guard let unit, unit > 0.01 else { return f }
+
+        // The camera image is NOT mirrored, so your right side has the smaller image x.
+        if let s = shoulderMid, let h = hipMid {
+            let dx = (s.x - h.x) - (calibration?.leanXOffset ?? 0)
+            f.leanRight = -dx / unit
+        }
+
+        if let cal = calibration, let ls, let rs, let lh, let rh {
+            let hipWidth = abs(lh.x - rh.x)
+            if hipWidth > 0.001 {
+                let ratio = abs(ls.x - rs.x) / hipWidth
+                f.leanForward = ratio / cal.shoulderHipWidthRatio - 1
+            }
+        }
+
+        if let cal = calibration, let h = hipMid {
+            f.hipRise = (cal.hipMidY - h.y) / unit   // image y grows downward
+        }
+
+        if let ls, let lw = pose[.leftWrist] {
+            f.leftArmRaise = (ls.y - lw.y) / unit
+            f.leftArmOut = (lw.x - ls.x) / unit      // your left is image right
+        }
+        if let rs, let rw = pose[.rightWrist] {
+            f.rightArmRaise = (rs.y - rw.y) / unit
+            f.rightArmOut = (rs.x - rw.x) / unit
+        }
+        if let lw = pose[.leftWrist], let rw = pose[.rightWrist] {
+            f.handsApart = Geometry.distance(Geometry.P(x: lw.x, y: lw.y), Geometry.P(x: rw.x, y: rw.y)) / unit
+        }
+        if let lk = pose[.leftKnee], let rk = pose[.rightKnee] {
+            f.kneeLift = (rk.y - lk.y) / unit
+        }
+        return f
+    }
+}
+
+enum Geometry {
+    struct P { var x: Double; var y: Double }
+
+    static func mid(_ a: Pose.Point, _ b: Pose.Point) -> P { P(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+    static func distance(_ a: P, _ b: P) -> Double { hypot(a.x - b.x, a.y - b.y) }
+    static func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
+}

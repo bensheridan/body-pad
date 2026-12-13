@@ -1,0 +1,171 @@
+import SwiftUI
+
+struct FeaturePanel: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                outputSection
+                Divider()
+                calibrationSection
+                Divider()
+                Text("Body readouts").font(.headline)
+                ForEach(BodyFeatures.rows, id: \.label) { row in
+                    FeatureRow(label: row.label, value: model.features[keyPath: row.key], range: row.range)
+                }
+                Divider()
+                bindingsSection
+            }
+            .padding(12)
+        }
+    }
+
+    private var outputSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Key output").font(.headline)
+            Button(action: { model.toggleArmed() }) {
+                Text(armButtonTitle)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(model.armState == .armed ? Color.red : Color.accentColor)
+            .disabled(!model.canArm && model.armState == .disarmed)
+            Text(armHint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("State: \(armStateText) · Accessibility: \(model.accessibilityTrusted ? "yes" : "no") · Calibrated: \(model.calibration != nil ? "yes" : "no")")
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(.secondary)
+            Button("Send test keys (types \"hello\")") { model.sendTestKeys() }
+                .controlSize(.small)
+            if let status = model.testStatus {
+                Text(status).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var armStateText: String {
+        switch model.armState {
+        case .disarmed: return "disarmed"
+        case .countdown: return "arming"
+        case .armed: return "ARMED"
+        }
+    }
+
+    private var armButtonTitle: String {
+        switch model.armState {
+        case .disarmed: return "Arm"
+        case .countdown(let n): return "Arming in \(n)… (switch to the game)"
+        case .armed: return "ARMED – click to stop"
+        }
+    }
+
+    private var armHint: String {
+        if !model.accessibilityTrusted { return "Grant Accessibility (top right) to send keys." }
+        if model.calibration == nil { return "Calibrate first." }
+        return "⌃⌥Space arms/disarms from anywhere. Keys are released if tracking is lost."
+    }
+
+    private var bindingsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Bindings").font(.headline)
+            if let error = model.bindingsError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            ForEach(model.bindings) { binding in
+                HStack {
+                    Circle()
+                        .fill(model.activeBindings.contains(binding.name) ? Color.green : Color.secondary.opacity(0.3))
+                        .frame(width: 8, height: 8)
+                    Text(binding.name).font(.caption)
+                        .foregroundStyle(binding.isEnabled ? .primary : .secondary)
+                    Spacer()
+                    Text(binding.key + (binding.isTap ? " tap" : " hold"))
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Button("Edit file") { model.openBindingsFile() }
+                Button("Reload") { model.reloadBindings() }
+                Button("Defaults") { model.resetBindingsToDefaults() }
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private var calibrationSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Calibration").font(.headline)
+            Text(statusText)
+                .font(.caption)
+                .foregroundStyle(model.calibration == nil ? .orange : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(model.calibration == nil ? "Calibrate" : "Recalibrate") { model.startCalibration() }
+                    .disabled(isBusy)
+                if model.calibration != nil {
+                    Button("Clear") { model.clearCalibration() }
+                        .disabled(isBusy)
+                }
+            }
+        }
+    }
+
+    private var isBusy: Bool {
+        switch model.calibrationState {
+        case .countdown, .capturing: return true
+        default: return false
+        }
+    }
+
+    private var statusText: String {
+        switch model.calibrationState {
+        case .countdown(let n): return "Stand still, arms by your sides… \(n)"
+        case .capturing: return "Hold still…"
+        case .failed(let message): return message
+        case .idle:
+            return model.calibration == nil
+                ? "Not calibrated. Stand where you'll play, arms down, then press Calibrate."
+                : "Calibrated. Recalibrate if you move the camera or where you stand."
+        }
+    }
+}
+
+struct FeatureRow: View {
+    let label: String
+    let value: Double?
+    let range: ClosedRange<Double>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label).font(.caption)
+                Spacer()
+                Text(value.map { String(format: "%+.2f", $0) } ?? "—")
+                    .font(.system(.caption, design: .monospaced))
+            }
+            GeometryReader { geo in
+                let width = geo.size.width
+                let span = range.upperBound - range.lowerBound
+                let zero = min(max((0 - range.lowerBound) / span, 0), 1) * width
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color.secondary.opacity(0.2))
+                    if let value {
+                        let clamped = min(max(value, range.lowerBound), range.upperBound)
+                        let pos = (clamped - range.lowerBound) / span * width
+                        Rectangle()
+                            .fill(Color.accentColor)
+                            .frame(width: max(abs(pos - zero), 1))
+                            .offset(x: min(pos, zero))
+                    }
+                    Rectangle().fill(Color.primary.opacity(0.6)).frame(width: 1).offset(x: zero)
+                }
+            }
+            .frame(height: 8)
+        }
+    }
+}

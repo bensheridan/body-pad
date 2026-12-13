@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:BodyPad}",
+            "name": "Debug BodyPad",
+            "target": "BodyPad",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug BodyPad"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:BodyPad}",
+            "name": "Release BodyPad",
+            "target": "BodyPad",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release BodyPad"
+        }
+    ]
+}
