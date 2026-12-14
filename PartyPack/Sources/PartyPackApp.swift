@@ -28,6 +28,9 @@ struct RootView: View {
     @EnvironmentObject var model: GameModel
     @State private var screen: Screen = .home
 
+    /// Screens that show the players cut out of the camera instead of stick figures.
+    static let cutoutScreens: Set<Screen> = []
+
     var body: some View {
         Group {
             switch screen {
@@ -70,8 +73,9 @@ struct RootView: View {
             await model.start()
         }
         .onChange(of: screen) {
-            // Only the games that put the players inside the scene pay for the cut-out.
-            model.wantsCutout = (screen == .presents || screen == .dodge)
+            // Players cut out into the scene: switched off for now (the mask edges look fuzzy).
+            // To bring it back, add screens here, e.g. [.presents, .dodge].
+            model.wantsCutout = RootView.cutoutScreens.contains(screen)
         }
     }
 }
