@@ -1,22 +1,22 @@
 import Foundation
 
 /// One Euro filter (Casiez et al. 2012): low jitter when still, low lag when moving fast.
-struct OneEuroFilter {
-    var minCutoff: Double
-    var beta: Double
-    var derivativeCutoff: Double
+public struct OneEuroFilter {
+    public var minCutoff: Double
+    public var beta: Double
+    public var derivativeCutoff: Double
 
     private var previousValue: Double?
     private var previousDerivative: Double = 0
     private var previousTime: Double?
 
-    init(minCutoff: Double, beta: Double, derivativeCutoff: Double = 1.0) {
+    public init(minCutoff: Double, beta: Double, derivativeCutoff: Double = 1.0) {
         self.minCutoff = minCutoff
         self.beta = beta
         self.derivativeCutoff = derivativeCutoff
     }
 
-    mutating func filter(_ value: Double, at time: Double) -> Double {
+    public mutating func filter(_ value: Double, at time: Double) -> Double {
         guard let prevValue = previousValue, let prevTime = previousTime, time > prevTime else {
             previousValue = value
             previousTime = time
@@ -45,15 +45,22 @@ struct OneEuroFilter {
 }
 
 /// Applies a One Euro filter to each joint's x and y. A joint unseen for a while starts fresh.
-final class PoseSmoother {
-    var minCutoff = 1.5
-    var beta = 5.0
-    var resetAfter = 0.5
+public final class PoseSmoother {
+    public var minCutoff = 1.5
+    public var beta = 5.0
+    public var resetAfter = 0.5
 
     private var filters: [Joint: (x: OneEuroFilter, y: OneEuroFilter)] = [:]
+
+    public init() {}
+
+    public func reset() {
+        filters.removeAll()
+        lastSeen.removeAll()
+    }
     private var lastSeen: [Joint: Double] = [:]
 
-    func smooth(_ pose: Pose?, at time: Double) -> Pose? {
+    public func smooth(_ pose: Pose?, at time: Double) -> Pose? {
         guard let pose else { return nil }
         var output: [Joint: Pose.Point] = [:]
         for (joint, point) in pose.joints {

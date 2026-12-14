@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import AppKit
 import QuartzCore
+import BodyKit
 
 enum CalibrationState: Equatable {
     case idle

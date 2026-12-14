@@ -1,4 +1,5 @@
 import AVFoundation
+import BodyKit
 
 /// Owns the capture session. Frames are run through the pose estimator on a background queue
 /// and the result is handed to `onPose`.

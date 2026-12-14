@@ -1,28 +1,28 @@
 import Foundation
 
 /// Your neutral stance, captured by the 3-second calibration.
-struct Calibration: Codable {
-    var hipMidY: Double
-    var torsoLength: Double           // shoulder-mid to hip-mid, used as the unit for everything
-    var shoulderHipWidthRatio: Double
-    var leanXOffset: Double           // shoulder-mid x minus hip-mid x when standing straight
-    var neutral: [String: Double]? = nil  // each feature's value in the neutral stance (for pose capture)
+public struct Calibration: Codable {
+    public var hipMidY: Double
+    public var torsoLength: Double           // shoulder-mid to hip-mid, used as the unit for everything
+    public var shoulderHipWidthRatio: Double
+    public var leanXOffset: Double           // shoulder-mid x minus hip-mid x when standing straight
+    public var neutral: [String: Double]? = nil  // each feature's value in the neutral stance (for pose capture)
 
     private static let defaultsKey = "BodyPad.calibration"
 
-    static func load() -> Calibration? {
+    public static func load() -> Calibration? {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return nil }
         return try? JSONDecoder().decode(Calibration.self, from: data)
     }
 
-    func save() {
+    public func save() {
         if let data = try? JSONEncoder().encode(self) {
             UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         }
     }
 
     /// Average feature values over the calibration samples, measured against this calibration.
-    func withNeutral(from samples: [Pose]) -> Calibration {
+    public func withNeutral(from samples: [Pose]) -> Calibration {
         var sums: [String: Double] = [:], counts: [String: Int] = [:]
         for pose in samples {
             let f = FeatureExtractor.compute(pose, calibration: self)
@@ -40,12 +40,12 @@ struct Calibration: Codable {
         return copy
     }
 
-    static func clear() {
+    public static func clear() {
         UserDefaults.standard.removeObject(forKey: defaultsKey)
     }
 
     /// Averages the samples captured while you stood still.
-    static func from(samples: [Pose]) -> Calibration? {
+    public static func from(samples: [Pose]) -> Calibration? {
         var hipYs: [Double] = [], torsos: [Double] = [], ratios: [Double] = [], offsets: [Double] = []
         for pose in samples {
             guard let ls = pose[.leftShoulder], let rs = pose[.rightShoulder],
@@ -70,33 +70,35 @@ struct Calibration: Codable {
 
 /// Body measurements in "torso lengths", relative to your calibrated neutral stance.
 /// Left/right are YOUR left/right. Nil means the joints needed weren't visible.
-struct BodyFeatures {
-    var leanRight: Double?      // + leaning to your right, - to your left
-    var leanForward: Double?    // + toward the camera, - away (experimental: twisting also reads as negative)
-    var hipRise: Double?        // + jumping, - crouching
-    var leftArmRaise: Double?   // + wrist above shoulder
-    var rightArmRaise: Double?
-    var leftArmOut: Double?     // + wrist out to the side, away from the body
-    var rightArmOut: Double?
-    var handsApart: Double?     // distance between wrists; small = hands together
-    var armsCrossed: Double?    // + wrists crossed over in front of the body, -1 when not in front
-    var headYaw: Double?        // + head turned to your right, - to your left
-    var facingAway: Double?     // 1 while your back is to the camera (face hidden, body visible), else 0
-    var headPitch: Double?      // nose height above the shoulders; rises when you look up
-    var legLift: Double?        // + left leg higher, - right leg higher (ankles, falling back to knees)
-    var stepRate: Double?       // alternating steps per second, from the step detector
-    var walking: Double?        // 1 while stepping in place, else 0
+public struct BodyFeatures {
+    public var leanRight: Double?      // + leaning to your right, - to your left
+    public var leanForward: Double?    // + toward the camera, - away (experimental: twisting also reads as negative)
+    public var hipRise: Double?        // + jumping, - crouching
+    public var leftArmRaise: Double?   // + wrist above shoulder
+    public var rightArmRaise: Double?
+    public var leftArmOut: Double?     // + wrist out to the side, away from the body
+    public var rightArmOut: Double?
+    public var handsApart: Double?     // distance between wrists; small = hands together
+    public var armsCrossed: Double?    // + wrists crossed over in front of the body, -1 when not in front
+    public var headYaw: Double?        // + head turned to your right, - to your left
+    public var facingAway: Double?     // 1 while your back is to the camera (face hidden, body visible), else 0
+    public var headPitch: Double?      // nose height above the shoulders; rises when you look up
+    public var legLift: Double?        // + left leg higher, - right leg higher (ankles, falling back to knees)
+    public var stepRate: Double?       // alternating steps per second, from the step detector
+    public var walking: Double?        // 1 while stepping in place, else 0
 
-    struct Row {
-        let label: String
-        let key: KeyPath<BodyFeatures, Double?>
-        let range: ClosedRange<Double>
-        init(_ label: String, _ key: KeyPath<BodyFeatures, Double?>, _ range: ClosedRange<Double>) {
+    public init() {}
+
+    public struct Row {
+        public let label: String
+        public let key: KeyPath<BodyFeatures, Double?>
+        public let range: ClosedRange<Double>
+        public init(_ label: String, _ key: KeyPath<BodyFeatures, Double?>, _ range: ClosedRange<Double>) {
             self.label = label; self.key = key; self.range = range
         }
     }
 
-    static let rows: [Row] = [
+    public static let rows: [Row] = [
         Row("Lean right/left", \.leanRight, -0.5...0.5),
         Row("Lean fwd/back", \.leanForward, -0.3...0.3),
         Row("Jump/crouch", \.hipRise, -0.5...0.5),
@@ -115,8 +117,8 @@ struct BodyFeatures {
     ]
 }
 
-enum FeatureExtractor {
-    static func compute(_ pose: Pose, calibration: Calibration?) -> BodyFeatures {
+public enum FeatureExtractor {
+    public static func compute(_ pose: Pose, calibration: Calibration?) -> BodyFeatures {
         var f = BodyFeatures()
         let ls = pose[.leftShoulder], rs = pose[.rightShoulder]
         let lh = pose[.leftHip], rh = pose[.rightHip]
@@ -186,30 +188,32 @@ enum FeatureExtractor {
     }
 }
 
-enum Geometry {
-    struct P { var x: Double; var y: Double }
+public enum Geometry {
+    public struct P { var x: Double; var y: Double }
 
-    static func mid(_ a: Pose.Point, _ b: Pose.Point) -> P { P(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
-    static func distance(_ a: P, _ b: P) -> Double { hypot(a.x - b.x, a.y - b.y) }
-    static func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
+    public static func mid(_ a: Pose.Point, _ b: Pose.Point) -> P { P(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+    public static func distance(_ a: P, _ b: P) -> Double { hypot(a.x - b.x, a.y - b.y) }
+    public static func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
 }
 
 /// Detects stepping in place: a step is counted each time the raised leg switches sides.
 /// Walking needs at least two steps, and stops if no step has come for `walkTimeout`.
-final class StepDetector {
-    var liftThreshold = 0.10
-    var walkTimeout = 0.8
-    var window = 2.0
+public final class StepDetector {
+    public init() {}
+
+    public var liftThreshold = 0.10
+    public var walkTimeout = 0.8
+    public var window = 2.0
 
     private var lastSide = 0
     private var stepTimes: [Double] = []
 
-    func reset() {
+    public func reset() {
         lastSide = 0
         stepTimes.removeAll()
     }
 
-    func update(legLift: Double?, time: Double) -> (walking: Bool, stepRate: Double) {
+    public func update(legLift: Double?, time: Double) -> (walking: Bool, stepRate: Double) {
         if let lift = legLift {
             let side = lift > liftThreshold ? 1 : (lift < -liftThreshold ? -1 : 0)
             if side != 0 && side != lastSide {
@@ -227,11 +231,13 @@ final class StepDetector {
 
 /// Only reports facing away once the face has been hidden for `confirm` seconds,
 /// so a hand passing over your face doesn't spin you round.
-final class FacingDetector {
-    var confirm = 0.2
+public final class FacingDetector {
+    public init() {}
+
+    public var confirm = 0.2
     private var awaySince: Double?
 
-    func update(raw: Double?, time: Double) -> Double? {
+    public func update(raw: Double?, time: Double) -> Double? {
         guard let raw else {
             awaySince = nil
             return nil
@@ -249,7 +255,7 @@ final class FacingDetector {
 extension BodyFeatures {
     /// While your back is to the camera, left and right are mirrored and most readouts are
     /// misleading, so bindings only see the facing-away signal.
-    static let facingAwayOnly: BodyFeatures = {
+    public static let facingAwayOnly: BodyFeatures = {
         var f = BodyFeatures()
         f.facingAway = 1
         return f

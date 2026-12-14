@@ -4,7 +4,14 @@ import PackageDescription
 let package = Package(
     name: "BodyPad",
     platforms: [.macOS(.v14)],
+    dependencies: [
+        .package(path: "Packages/BodyKit")
+    ],
     targets: [
-        .executableTarget(name: "BodyPad", path: "Sources/BodyPad")
+        .executableTarget(
+            name: "BodyPad",
+            dependencies: [.product(name: "BodyKit", package: "BodyKit")],
+            path: "Sources/BodyPad"
+        )
     ]
 )

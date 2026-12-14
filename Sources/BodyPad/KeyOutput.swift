@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import BodyKit
 
 /// A key plus optional modifiers, parsed from strings like "W", "SPACE", "CTRL+A", "SHIFT+1".
 struct KeyCombo: Hashable {

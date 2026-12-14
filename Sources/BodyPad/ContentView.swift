@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import Combine
+import BodyKit
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel

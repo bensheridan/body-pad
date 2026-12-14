@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import BodyKit
 
 /// One threshold test on a body readout, with hysteresis:
 /// ">" turns on above `on` and stays on while above `off` (off < on).
@@ -130,51 +131,6 @@ struct AxisBinding: Codable, Identifiable {
 struct BindingConfig: Codable {
     var bindings: [KeyBinding]
     var axes: [AxisBinding]?
-}
-
-extension BodyFeatures {
-    static let featureNames = ["leanRight", "leanForward", "hipRise", "leftArmRaise", "rightArmRaise",
-                               "leftArmOut", "rightArmOut", "handsApart", "armsCrossed", "headYaw", "headPitch", "facingAway", "legLift", "stepRate", "walking"]
-
-    /// Display name and a sensible range for each feature, for the editor.
-    static let featureInfo: [String: (label: String, range: ClosedRange<Double>)] = [
-        "leanRight": ("Lean right (+) / left (−)", -0.5...0.5),
-        "leanForward": ("Lean forward (+) / back (−)", -0.3...0.3),
-        "hipRise": ("Jump (+) / crouch (−)", -0.5...0.5),
-        "leftArmRaise": ("Left arm raise", -1.5...1.5),
-        "rightArmRaise": ("Right arm raise", -1.5...1.5),
-        "leftArmOut": ("Left arm out", -0.5...1.5),
-        "rightArmOut": ("Right arm out", -0.5...1.5),
-        "handsApart": ("Hands apart", 0...2.5),
-        "armsCrossed": ("Arms crossed", -1...1),
-        "headYaw": ("Head turn right (+) / left (−)", -0.3...0.3),
-        "headPitch": ("Head height (up +)", 0...0.8),
-        "facingAway": ("Facing away (0/1)", 0...1),
-        "legLift": ("Leg lift left (+) / right (−)", -0.5...0.5),
-        "stepRate": ("Steps per second", 0...4),
-        "walking": ("Walking (0/1)", 0...1),
-    ]
-
-    func value(named name: String) -> Double? {
-        switch name {
-        case "leanRight": return leanRight
-        case "leanForward": return leanForward
-        case "hipRise": return hipRise
-        case "leftArmRaise": return leftArmRaise
-        case "rightArmRaise": return rightArmRaise
-        case "leftArmOut": return leftArmOut
-        case "rightArmOut": return rightArmOut
-        case "handsApart": return handsApart
-        case "armsCrossed": return armsCrossed
-        case "headYaw": return headYaw
-        case "headPitch": return headPitch
-        case "facingAway": return facingAway
-        case "legLift": return legLift
-        case "stepRate": return stepRate
-        case "walking": return walking
-        default: return nil
-        }
-    }
 }
 
 /// Profiles are JSON files in ~/Library/Application Support/BodyPad/profiles/<name>.json.

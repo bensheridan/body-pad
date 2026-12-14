@@ -1,4 +1,5 @@
 import SwiftUI
+import BodyKit
 
 struct FeaturePanel: View {
     @EnvironmentObject var model: AppModel

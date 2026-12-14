@@ -1,0 +1,34 @@
+# Generate the Xcode project with:  brew install xcodegen && xcodegen
+name: PartyPack
+options:
+  bundleIdPrefix: com.bensheridan
+  deploymentTarget:
+    tvOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  BodyKit:
+    path: ../Packages/BodyKit
+targets:
+  PartyPack:
+    type: application
+    platform: tvOS
+    sources:
+      - path: Sources
+    dependencies:
+      - package: BodyKit
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Party Pack
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        NSCameraUsageDescription: Party Pack watches your body through your iPhone camera so you can play with your movements. Video stays on your Apple TV.
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities: [arm64]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bensheridan.PartyPack
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "3"
+        GENERATE_INFOPLIST_FILE: NO

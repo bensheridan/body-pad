@@ -1,5 +1,7 @@
 import CoreGraphics
+import QuartzCore
 import Foundation
+import BodyKit
 
 /// Relative mouse movement. Sets the delta fields too, so games that capture the cursor
 /// (e.g. WoW while a mouse button is held) see the motion.

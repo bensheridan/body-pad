@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import BodyKit
 
 /// Window for managing profiles and editing bindings. Changes apply live and save automatically.
 struct BindingsEditor: View {

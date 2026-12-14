@@ -6,6 +6,14 @@ Built for World of Warcraft, but it sends ordinary key presses, so it works with
 
 Everything runs on-device. Video never leaves your Mac.
 
+## Repository layout
+
+| Folder | What |
+|---|---|
+| `Sources/BodyPad` | BodyPad – the macOS app that turns body movement into keyboard and mouse input |
+| `Packages/BodyKit` | Shared body tracking: Vision pose detection, smoothing, body measurements, calibration, step/facing detectors, multi-player tracking |
+| `PartyPack` | Party Pack – body-controlled party games for Apple TV (see [PartyPack/README.md](PartyPack/README.md)) |
+
 ## Requirements
 
 - macOS 14 (Sonoma) or later, Apple Silicon recommended
@@ -153,13 +161,11 @@ Camera ─▶ Vision body pose ─▶ One Euro smoothing ─▶ features ─▶ 
 (AVFoundation)  (19 joints, 2D)     (per joint)       (vs calibration)  (hysteresis, cooldowns)   (frontmost app)
 ```
 
+Tracking (pose, smoothing, measurements, calibration) lives in **BodyKit**; the app adds:
+
 | File | Role |
 |---|---|
 | `CameraManager.swift` | Capture session, camera selection, runs pose estimation per frame |
-| `PoseEstimator.swift` | `VNDetectHumanBodyPoseRequest`, picks the most confident person |
-| `Pose.swift` | Joint and skeleton model |
-| `Smoothing.swift` | One Euro filter per joint |
-| `Features.swift` | Calibration and body measurements |
 | `Bindings.swift` | Binding model, profile storage, defaults, and the engine that fires keys |
 | `BindingsEditor.swift` | Bindings window: profiles, binding detail, conditions, key recorder, pose capture |
 | `KeyOutput.swift` | Synthetic keyboard and mouse-button events with modifier support |

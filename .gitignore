@@ -2,3 +2,5 @@
 build/
 .swiftpm/
 .DS_Store
+PartyPack/PartyPack.xcodeproj/
+PartyPack/Generated/
