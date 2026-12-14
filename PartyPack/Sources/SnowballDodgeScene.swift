@@ -350,6 +350,13 @@ final class SnowballDodgeScene: SKScene {
         return nil
     }
 
+    /// Where a hand counts as touching: generous for presents, a little bigger than the snowball otherwise.
+    private func reachRect(for obstacle: Obstacle) -> CGRect {
+        let rect = obstacle.finalRect
+        let grow: CGFloat = obstacle.kind == .present ? 0.6 : 0.25
+        return rect.insetBy(dx: -grow * rect.width, dy: -grow * rect.height)
+    }
+
     /// Hands on screen: each wrist nudged a little further along the forearm.
     private func handPoints(of slot: Int, players: [Pose?]) -> [CGPoint] {
         guard slot < players.count, let pose = players[slot] else { return [] }
@@ -521,6 +528,15 @@ final class SnowballDodgeScene: SKScene {
             obstacle.node.alpha = alpha
             obstacle.label.alpha = alpha
 
+            // Presents can be grabbed as you reach for them in the last part of their flight.
+            if !obstacle.judged, obstacle.kind == .present, t >= 0.8, let slot = obstacle.target,
+               handPoints(of: slot, players: players).contains(where: { reachRect(for: obstacle).contains($0) }) {
+                obstacle.judged = true
+                judge(obstacle, players: players)
+                obstacle.node.isHidden = true    // caught – the popup shows where it went
+                obstacle.label.isHidden = true
+            }
+
             if !obstacle.judged && z <= 0 {
                 obstacle.judged = true
                 judge(obstacle, players: players)
@@ -546,7 +562,7 @@ final class SnowballDodgeScene: SKScene {
             guard slot < players.count, players[slot] != nil else { continue }
             let ps = playerStates[slot]
             let hands = handPoints(of: slot, players: players)
-            let reach = obstacle.finalRect.insetBy(dx: -0.25 * obstacle.finalRect.width, dy: -0.25 * obstacle.finalRect.height)
+            let reach = reachRect(for: obstacle)
 
             switch obstacle.kind {
             case .present:
