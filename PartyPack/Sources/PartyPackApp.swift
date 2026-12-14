@@ -69,5 +69,9 @@ struct RootView: View {
         .task {
             await model.start()
         }
+        .onChange(of: screen) {
+            // Only the games that put the players inside the scene pay for the cut-out.
+            model.wantsCutout = (screen == .presents || screen == .dodge)
+        }
     }
 }

@@ -1,5 +1,7 @@
 import AVFoundation
 import CoreMedia
+import CoreImage
+import Vision
 import BodyKit
 
 /// iPhone camera (Continuity Camera) → Vision poses for everyone in frame.
@@ -13,6 +15,21 @@ final class CaptureManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
 
     /// Called on the video queue: every detected person, the frame size, and capture-to-result latency (s).
     var onPoses: (([Pose], CGSize, Double) -> Void)?
+
+    /// When on, everyone in view is cut out of the background each frame (Vision person segmentation)
+    /// and delivered, mirrored, with a transparent background. Costs extra processing, so off by default.
+    var segmentationEnabled = false
+    var onCutout: ((CGImage) -> Void)?
+    /// Width of the delivered cut-out image (height follows the camera's aspect ratio).
+    var cutoutWidth: CGFloat = 960
+
+    private let segmentation: VNGeneratePersonSegmentationRequest = {
+        let request = VNGeneratePersonSegmentationRequest()
+        request.qualityLevel = .balanced
+        request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        return request
+    }()
+    private let ciContext = CIContext(options: [.cacheIntermediates: false])
 
     private(set) var activeDevice: AVCaptureDevice?
     private let sessionQueue = DispatchQueue(label: "partypack.session")
@@ -131,5 +148,38 @@ final class CaptureManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
         let now = CMClockGetTime(CMClockGetHostTimeClock())
         let latency = CMTimeGetSeconds(CMTimeSubtract(now, captured))
         onPoses?(poses, size, latency.isFinite ? latency : 0)
+
+        if segmentationEnabled, let cutout = makeCutout(from: pixelBuffer) {
+            onCutout?(cutout)
+        }
+    }
+
+    /// Everyone in the frame on a transparent background, mirrored to match the games, scaled to `cutoutWidth`.
+    private func makeCutout(from pixelBuffer: CVPixelBuffer) -> CGImage? {
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up, options: [:])
+        do {
+            try handler.perform([segmentation])
+        } catch {
+            return nil
+        }
+        guard let maskBuffer = segmentation.results?.first?.pixelBuffer else { return nil }
+
+        let camera = CIImage(cvPixelBuffer: pixelBuffer)
+        var mask = CIImage(cvPixelBuffer: maskBuffer)
+        let width = camera.extent.width, height = camera.extent.height
+        guard width > 0, height > 0, mask.extent.width > 0, mask.extent.height > 0 else { return nil }
+        mask = mask.transformed(by: CGAffineTransform(scaleX: width / mask.extent.width,
+                                                      y: height / mask.extent.height))
+
+        let cut = camera.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: CIImage.empty(),
+            kCIInputMaskImageKey: mask,
+        ])
+        let scale = min(1, cutoutWidth / width)
+        let output = cut
+            .transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -width, y: 0))   // mirror
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            .cropped(to: CGRect(x: 0, y: 0, width: width * scale, height: height * scale))
+        return ciContext.createCGImage(output, from: output.extent)
     }
 }

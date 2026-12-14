@@ -22,6 +22,23 @@ final class GameModel: ObservableObject {
     @Published var reindeerIDs: Set<Int> = []
 
     let capture = CaptureManager()
+
+    /// Latest cut-out of everyone in view (see `wantsCutout`). Not @Published – games poll `cutoutVersion`
+    /// every frame, which avoids redrawing SwiftUI 30 times a second.
+    private(set) var cutout: CGImage?
+    private(set) var cutoutVersion = 0
+
+    /// Turn the people cut-out on for games that show the players inside the scene.
+    var wantsCutout: Bool {
+        get { capture.segmentationEnabled }
+        set {
+            capture.segmentationEnabled = newValue
+            if !newValue {
+                cutout = nil
+                cutoutVersion += 1
+            }
+        }
+    }
     let tracker = PlayerTracker(slots: GameModel.playerCount)
     let crowd = CrowdTracker()
     private var reindeerUntil: [Int: CFTimeInterval] = [:]
@@ -34,6 +51,13 @@ final class GameModel: ObservableObject {
         capture.onPoses = { [weak self] poses, size, latency in
             let time = CACurrentMediaTime()
             DispatchQueue.main.async { self?.handle(poses: poses, size: size, latency: latency, time: time) }
+        }
+        capture.onCutout = { [weak self] image in
+            DispatchQueue.main.async {
+                guard let self, self.wantsCutout else { return }
+                self.cutout = image
+                self.cutoutVersion += 1
+            }
         }
         disconnectObserver = NotificationCenter.default.addObserver(
             forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: .main

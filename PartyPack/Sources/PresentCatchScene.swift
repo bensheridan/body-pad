@@ -70,6 +70,8 @@ final class PresentCatchScene: SKScene {
     private var noPlayersSince: TimeInterval?
     private var santaDirection: CGFloat = 1
     private var isSetUp = false
+    /// The players themselves, cut out of the camera and standing in the scene.
+    private lazy var cutoutNode = PlayerCutoutNode(size: size)
 
     override init(size: CGSize) {
         super.init(size: size)
@@ -90,6 +92,9 @@ final class PresentCatchScene: SKScene {
     // MARK: Setup
 
     private func buildScene() {
+        cutoutNode.zPosition = -8
+        addChild(cutoutNode)
+
         // Snow.
         for _ in 0..<90 {
             let flake = SKShapeNode(circleOfRadius: CGFloat.random(in: 2...6))
@@ -205,7 +210,9 @@ final class PresentCatchScene: SKScene {
 
         animateSnow(dt: dt)
         animateSanta(dt: dt, time: currentTime)
-        drawSkeletons(players)
+        // Show the real players when the cut-out is running; stick figures otherwise.
+        cutoutNode.refresh(from: model)
+        drawSkeletons(cutoutNode.isShowing ? Array(repeating: nil, count: players.count) : players)
         let hands = updateHands(players)
 
         switch state {

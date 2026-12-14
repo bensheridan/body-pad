@@ -48,9 +48,12 @@ Re-run `xcodegen` after adding or removing source files.
 | `ChristmasShapesScene.swift` | Christmas Shapes: target poses, pose matching by limb angles, scoring |
 | `ReindeerRaceScene.swift` | Reindeer Race: step-rate running, hip-rise jumps, chimneys, Rudolph |
 | `SnowballDodgeScene.swift` | Snowball Dodge: pseudo-3D obstacles, lean/squat stance, hit judging |
+| `PlayerCutoutNode.swift` | Shows the players cut out of the camera inside a SpriteKit scene |
 | `SoundFX.swift` | Bell-like game sounds synthesised in code (no audio files) |
 | `PlayersView.swift` | Camera preview with both skeletons |
 | `HomeView.swift`, `PartyPackApp.swift` | Menu and navigation |
+
+In **Present Catch** and **Snowball Dodge** the players appear inside the scene: Vision person segmentation cuts everyone out of the camera image each frame (`CaptureManager.makeCutout`), shown by `PlayerCutoutNode` with a soft shadow. It only runs on those screens, because it costs extra processing.
 
 Players are assigned by **side of the screen**, not identity, so they never swap as long as each stays on their own half.
 

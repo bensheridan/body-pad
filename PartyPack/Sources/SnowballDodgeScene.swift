@@ -95,6 +95,8 @@ final class SnowballDodgeScene: SKScene {
     private var nextTarget = 0
     private var lastBeep = 0
     private var isSetUp = false
+    /// The players themselves, cut out of the camera and standing in the scene.
+    private lazy var cutoutNode = PlayerCutoutNode(size: size)
     private var lastUpdateTime: TimeInterval = 0
 
     private var vanishingPoint: CGPoint { CGPoint(x: size.width / 2, y: size.height * 0.6) }
@@ -125,6 +127,9 @@ final class SnowballDodgeScene: SKScene {
     // MARK: Setup
 
     private func buildScene() {
+        cutoutNode.zPosition = -12
+        addChild(cutoutNode)
+
         // Tunnel lines converging on the vanishing point.
         let tunnel = SKShapeNode()
         let path = CGMutablePath()
@@ -214,7 +219,9 @@ final class SnowballDodgeScene: SKScene {
         lastUpdateTime = currentTime
         let players = model?.players ?? Array(repeating: nil, count: GameModel.playerCount)
         let present = players.compactMap { $0 }.count
-        drawSkeletons(players)
+        // Show the real players when the cut-out is running; stick figures otherwise.
+        cutoutNode.refresh(from: model)
+        drawSkeletons(cutoutNode.isShowing ? Array(repeating: nil, count: players.count) : players)
         updateStances(players, time: currentTime)
 
         switch state {
