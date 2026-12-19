@@ -335,6 +335,12 @@ final class AppModel: ObservableObject {
     func reloadProfiles() {
         ProfileStore.migrateIfNeeded()
         ProfileStore.seedTemplatesIfNeeded()
+        ProfileStore.upgradeSavedProfilesIfNeeded()
+        ProfileStore.upgradeBackBindingIfNeeded()
+        ProfileStore.upgradeKneeTurnsIfNeeded()
+        ProfileStore.upgradeWalkAndAutoRunIfNeeded()
+        ProfileStore.upgradeKickTurnsIfNeeded()
+        ProfileStore.upgradeArmOutIfNeeded()
         profiles = ProfileStore.list()
         if !profiles.contains(activeProfile), let first = profiles.first {
             activeProfile = first

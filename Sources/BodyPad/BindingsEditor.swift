@@ -410,7 +410,7 @@ struct BindingDetail: View {
                 Toggle("Enabled", isOn: Binding(get: { binding.isEnabled }, set: { binding.enabled = $0 }))
                 LabeledContent("Key") {
                     HStack {
-                        TextField("e.g. 1, SPACE, CTRL+A", text: $binding.key)
+                        TextField("e.g. 1, SPACE, LEFT, CTRL+A", text: $binding.key)
                             .frame(width: 160)
                         KeyRecorderButton(key: $binding.key)
                         if KeyCombo(binding.key) == nil {

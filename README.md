@@ -69,14 +69,15 @@ All held keys are released when you disarm, quit, recalibrate, or tracking is lo
 | Body | Key | WoW default |
 |---|---|---|
 | Walk in place | W (hold) | Run |
-| Lean forward / back | W / S (hold) | Run / backpedal |
-| Lean left / right | A / D (hold) | Turn |
+| Lean back | S (hold) | Backpedal – lean forward → W is still there, switched off |
+| Raise left / right knee (hold it up) | ← / → arrow keys (hold) | Turn – not while walking in place; lean-to-turn is still there, switched off |
+| Kick left / right leg out to the side | ← / → held 0.5 s | Quick ~90° turn |
 | Jump | Space | Jump |
 | Right arm up / left arm up | 1 / 2 | Action bar 1 / 2 |
 | Right arm out / left arm out | 3 / 4 | Action bar 3 / 4 |
-| Both arms up | 5 | Action bar 5 |
+| Both arms up | ` (tap) | Toggle Autorun (set this keybind in WoW) – Back (S) also stops it |
 | Hands together | Tab | Target nearest enemy |
-| Turn your back to the camera | D held 1 s | 180° turn |
+| Turn your back to the camera | → held 1 s | 180° turn |
 | Crouch | Ctrl+A | Interact (set this keybind in WoW; loots with auto-loot) |
 
 "Left" and "right" always mean **your** left and right.
@@ -106,7 +107,7 @@ Mouse look needs a calibration that includes neutral values – recalibrate if t
 
 ### The Analog profile
 
-A ready-made **Analog** profile turns your character in proportion to how far you lean, instead of the fixed-speed A/D turn. It's the default bindings plus a mouse look axis – *lean right/left → mouse left/right, holding the right button* – with A/D switched off (while the right button is held, WoW makes A/D strafe). Pick it from the profile menu; **⋯ › New from template** recreates it.
+A ready-made **Analog** profile turns your character in proportion to how far you lean, instead of the fixed-speed arrow-key turn. It's the default bindings plus a mouse look axis – *lean right/left → mouse left/right, holding the right button* – with arrow-key turning switched off so the two don't fight. Pick it from the profile menu; **⋯ › New from template** recreates it.
 
 Tuning: the dead zone (0.06) is how far you can lean before turning starts, full speed at 0.25, and top speed depends on your WoW mouse sensitivity – adjust *Top speed* to taste.
 
@@ -128,10 +129,10 @@ Key bindings can also click mouse buttons: use `LMB`, `RMB` or `MMB` as the key 
 }
 ```
 
-- **key** – a single key (`W`, `SPACE`, `TAB`, `ESCAPE`, `F1`…), a mouse button (`LMB`, `RMB`, `MMB`) or a combo (`CTRL+A`, `SHIFT+1`, `ALT+F`, `CMD+K`).
+- **key** – a single key (`W`, `SPACE`, `TAB`, `ESCAPE`, `F1`, arrows `LEFT` `RIGHT` `UP` `DOWN`…), a mouse button (`LMB`, `RMB`, `MMB`) or a combo (`CTRL+A`, `SHIFT+1`, `ALT+F`, `CMD+K`).
 - **mode** – `hold` keeps the key down while the gesture is held (movement); `tap` presses once when the gesture starts (abilities); `timed` holds the key for `holdDuration` seconds when the gesture starts.
 - **cooldown** – minimum seconds between taps / timed presses.
-- **holdDuration** – timed only. WoW's keyboard turn rate makes D for about 1 s a 180° turn; adjust to taste.
+- **holdDuration** – timed only. WoW's keyboard turn rate makes → (or D) for about 1 s a 180° turn; adjust to taste.
 - **conditions** – all must pass. Each has hysteresis: with `">"`, it turns on above `on` and stays on until it drops below `off` (and the reverse for `"<"`). This stops keys flickering at the threshold.
 
 ### Features

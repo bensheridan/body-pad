@@ -51,11 +51,11 @@ public struct Calibration: Codable {
             guard let ls = pose[.leftShoulder], let rs = pose[.rightShoulder],
                   let lh = pose[.leftHip], let rh = pose[.rightHip] else { continue }
             let s = Geometry.mid(ls, rs), h = Geometry.mid(lh, rh)
-            let hipWidth = abs(lh.x - rh.x)
+            let hipWidth = Geometry.distance(lh, rh)
             guard hipWidth > 0.001 else { continue }
             hipYs.append(h.y)
             torsos.append(Geometry.distance(s, h))
-            ratios.append(abs(ls.x - rs.x) / hipWidth)
+            ratios.append(Geometry.distance(ls, rs) / hipWidth)
             offsets.append(s.x - h.x)
         }
         guard hipYs.count >= 10 else { return nil }
@@ -84,6 +84,8 @@ public struct BodyFeatures {
     public var facingAway: Double?     // 1 while your back is to the camera (face hidden, body visible), else 0
     public var headPitch: Double?      // nose height above the shoulders; rises when you look up
     public var legLift: Double?        // + left leg higher, - right leg higher (ankles, falling back to knees)
+    public var leftLegOut: Double?     // + left foot out to your left, away from the hip (side kick)
+    public var rightLegOut: Double?    // + right foot out to your right
     public var stepRate: Double?       // alternating steps per second, from the step detector
     public var walking: Double?        // 1 while stepping in place, else 0
 
@@ -112,6 +114,8 @@ public struct BodyFeatures {
         Row("Facing away", \.facingAway, 0...1),
         Row("Head height", \.headPitch, 0...0.8),
         Row("Leg lift L/R", \.legLift, -0.5...0.5),
+        Row("L leg out (kick)", \.leftLegOut, -0.3...1.2),
+        Row("R leg out (kick)", \.rightLegOut, -0.3...1.2),
         Row("Steps/sec", \.stepRate, 0...4),
         Row("Walking", \.walking, 0...1),
     ]
@@ -138,9 +142,11 @@ public enum FeatureExtractor {
         }
 
         if let cal = calibration, let ls, let rs, let lh, let rh {
-            let hipWidth = abs(lh.x - rh.x)
+            // Full distances, not just the horizontal gap: leaning sideways tilts the shoulder line,
+            // which shrinks the horizontal gap and would read as leaning back.
+            let hipWidth = Geometry.distance(lh, rh)
             if hipWidth > 0.001 {
-                let ratio = abs(ls.x - rs.x) / hipWidth
+                let ratio = Geometry.distance(ls, rs) / hipWidth
                 f.leanForward = ratio / cal.shoulderHipWidthRatio - 1
             }
         }
@@ -184,6 +190,13 @@ public enum FeatureExtractor {
         } else if let lk = pose[.leftKnee], let rk = pose[.rightKnee] {
             f.legLift = (rk.y - lk.y) / unit
         }
+        // Side kick: how far each foot (or knee) is out past its hip. Your left side has the larger image x.
+        if let lh, let foot = pose[.leftAnkle] ?? pose[.leftKnee] {
+            f.leftLegOut = (foot.x - lh.x) / unit
+        }
+        if let rh, let foot = pose[.rightAnkle] ?? pose[.rightKnee] {
+            f.rightLegOut = (rh.x - foot.x) / unit
+        }
         return f
     }
 }
@@ -193,6 +206,7 @@ public enum Geometry {
 
     public static func mid(_ a: Pose.Point, _ b: Pose.Point) -> P { P(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
     public static func distance(_ a: P, _ b: P) -> Double { hypot(a.x - b.x, a.y - b.y) }
+    public static func distance(_ a: Pose.Point, _ b: Pose.Point) -> Double { hypot(a.x - b.x, a.y - b.y) }
     public static func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
 }
 

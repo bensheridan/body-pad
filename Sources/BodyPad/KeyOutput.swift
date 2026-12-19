@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import BodyKit
 
-/// A key plus optional modifiers, parsed from strings like "W", "SPACE", "CTRL+A", "SHIFT+1".
+/// A key plus optional modifiers, parsed from strings like "W", "SPACE", "LEFT", "CTRL+A", "SHIFT+1".
 struct KeyCombo: Hashable {
     var key: CGKeyCode
     var modifiers: [Modifier]
@@ -74,18 +74,23 @@ final class KeyOutput {
     static let shared = KeyOutput()
 
     private let source = CGEventSource(stateID: .hidSystemState)
+    /// Keys currently pressed by BodyPad.
     private(set) var held: Set<KeyCombo> = []
+    /// Keys held with down() until up(), and running timed holds per key. A key is released only
+    /// when nothing holds it any more, so a timed turn isn't cut short by a hold on the same key
+    /// letting go (or the other way round).
+    private var steady: Set<KeyCombo> = []
+    private var timed: [KeyCombo: Int] = [:]
+    private var generation = 0
 
     func down(_ combo: KeyCombo) {
-        guard !held.contains(combo) else { return }
-        press(combo)
-        held.insert(combo)
+        steady.insert(combo)
+        pressIfNeeded(combo)
     }
 
     func up(_ combo: KeyCombo) {
-        guard held.contains(combo) else { return }
-        release(combo)
-        held.remove(combo)
+        steady.remove(combo)
+        releaseIfUnused(combo)
     }
 
     func tap(_ combo: KeyCombo) {
@@ -98,15 +103,35 @@ final class KeyOutput {
     /// Holds a key for a fixed time (e.g. D for 1 s ≈ a 180° turn in WoW).
     /// Released early if releaseAll() runs first (disarm, pause, tracking loss).
     func hold(_ combo: KeyCombo, for duration: Double) {
-        down(combo)
+        timed[combo, default: 0] += 1
+        pressIfNeeded(combo)
+        let gen = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
-            self?.up(combo)
+            guard let self, self.generation == gen else { return }
+            let left = (self.timed[combo] ?? 1) - 1
+            self.timed[combo] = left > 0 ? left : nil
+            self.releaseIfUnused(combo)
         }
     }
 
     func releaseAll() {
         for combo in held { release(combo) }
         held.removeAll()
+        steady.removeAll()
+        timed.removeAll()
+        generation += 1
+    }
+
+    private func pressIfNeeded(_ combo: KeyCombo) {
+        guard !held.contains(combo) else { return }
+        press(combo)
+        held.insert(combo)
+    }
+
+    private func releaseIfUnused(_ combo: KeyCombo) {
+        guard held.contains(combo), !steady.contains(combo), timed[combo] == nil else { return }
+        release(combo)
+        held.remove(combo)
     }
 
     private func press(_ combo: KeyCombo) {
@@ -163,6 +188,8 @@ final class KeyOutput {
 
     private func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { return }
+        var flags = flags
+        if KeyOutput.arrowKeyCodes.contains(key) { flags.formUnion([.maskNumericPad, .maskSecondaryFn]) }
         event.flags = flags
         event.post(tap: .cghidEventTap)
     }
@@ -176,5 +203,9 @@ final class KeyOutput {
         "RETURN": 36, "L": 37, "J": 38, "'": 39, "K": 40, ";": 41, "\\": 42, ",": 43,
         "/": 44, "N": 45, "M": 46, ".": 47, "TAB": 48, "SPACE": 49, "`": 50, "ESCAPE": 53,
         "F1": 122, "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97,
+        "LEFT": 123, "RIGHT": 124, "DOWN": 125, "UP": 126,
     ]
+
+    /// Arrow keys: real presses carry the numeric-pad and fn flags, and some apps expect them.
+    static let arrowKeyCodes: Set<CGKeyCode> = [123, 124, 125, 126]
 }
