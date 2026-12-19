@@ -230,8 +230,8 @@ enum ProfileStore {
     }
 
     /// Analog turning: leaning drives the mouse with the right button held, so in WoW your
-    /// character turns at a speed proportional to the lean. A/D turning is kept but switched off
-    /// (with the right button held, WoW makes A/D strafe instead).
+    /// character turns at a speed proportional to the lean. Arrow-key turning is kept but switched
+    /// off so the two don't fight.
     static var analogConfig: BindingConfig {
         let bindings = defaults.map { binding -> KeyBinding in
             var b = binding
@@ -241,12 +241,161 @@ enum ProfileStore {
                 copy.id = UUID()
                 return copy
             }
-            if (b.key == "A" || b.key == "D") && b.isHold { b.enabled = false }
+            if b.isHold && b.conditions.contains(where: { $0.feature == "leanRight" })
+                && (b.key == "LEFT" || b.key == "RIGHT") { b.enabled = false }
             return b
         }
         let turn = AxisBinding(name: "Turn (lean, analog)", enabled: true, feature: "leanRight", axis: "x",
                                deadZone: 0.06, saturation: 0.25, speed: 1200, holdButton: "RMB")
         return BindingConfig(bindings: bindings, axes: [turn] + defaultAxes)
+    }
+
+    /// One-time fix-ups for profiles saved by older versions:
+    /// turning moves from A/D to the arrow keys, and the crouch → CTRL+A (interact/loot) binding is
+    /// added to profiles that predate it.
+    static func upgradeSavedProfilesIfNeeded() {
+        let key = "BodyPad.upgrade.arrowTurnAndLoot"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let turnKeys: [String: (old: String, new: String)] = [
+            "Turn left": ("A", "LEFT"), "Turn right": ("D", "RIGHT"), "Turn around (180°)": ("D", "RIGHT"),
+        ]
+        let loot = defaults.first { $0.key == "CTRL+A" }
+        for name in list() {
+            guard case .success(var config) = load(name) else { continue }
+            var changed = false
+            for i in config.bindings.indices {
+                if let swap = turnKeys[config.bindings[i].name], config.bindings[i].key.uppercased() == swap.old {
+                    config.bindings[i].key = swap.new
+                    changed = true
+                }
+            }
+            if let loot, !config.bindings.contains(where: { $0.key.uppercased() == "CTRL+A" }) {
+                var b = loot
+                b.id = UUID()
+                b.conditions = b.conditions.map { var c = $0; c.id = UUID(); return c }
+                config.bindings.append(b)
+                changed = true
+            }
+            if changed { try? save(config, as: name) }
+        }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// One-time fix-up: saved "Back" bindings that only test leanForward also get the
+    /// not-leaning-sideways conditions, so turning doesn't walk you backwards.
+    static func upgradeBackBindingIfNeeded() {
+        let key = "BodyPad.upgrade.backNotWhileTurning"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        for name in list() {
+            guard case .success(var config) = load(name) else { continue }
+            var changed = false
+            for i in config.bindings.indices where config.bindings[i].name == "Back" {
+                let features = Set(config.bindings[i].conditions.map(\.feature))
+                if features == ["leanForward"] {
+                    config.bindings[i].conditions += backConditions.filter { $0.feature == "leanRight" }
+                    changed = true
+                }
+            }
+            if changed { try? save(config, as: name) }
+        }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// One-time fix-up: turning moves from leaning to knee lifts. Saved lean turns are renamed
+    /// "(lean)" and switched off (kept so they can be switched back on); knee turns are added.
+    static func upgradeKneeTurnsIfNeeded() {
+        let key = "BodyPad.upgrade.kneeTurns"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        for name in list() {
+            guard case .success(var config) = load(name) else { continue }
+            var changed = false
+            for i in config.bindings.indices
+            where ["Turn left", "Turn right"].contains(config.bindings[i].name)
+                && config.bindings[i].conditions.map(\.feature) == ["leanRight"] {
+                config.bindings[i].name += " (lean)"
+                config.bindings[i].enabled = false
+                changed = true
+            }
+            if !config.bindings.contains(where: { $0.conditions.contains { $0.feature == "legLift" } }) {
+                let at = (config.bindings.lastIndex { $0.name.hasPrefix("Turn ") && $0.name.hasSuffix("(lean)") } ?? -1) + 1
+                config.bindings.insert(contentsOf: kneeTurns, at: at == 0 ? config.bindings.count : at)
+                changed = true
+            }
+            if changed { try? save(config, as: name) }
+        }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// One-time fix-up: walking in place holds W (added where missing), lean-forward is switched
+    /// off, and both arms up becomes the auto-run toggle instead of key 5.
+    static func upgradeWalkAndAutoRunIfNeeded() {
+        let key = "BodyPad.upgrade.walkAndAutoRun"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let walk = defaults.first { $0.name == "Walk in place" }
+        for name in list() {
+            guard case .success(var config) = load(name) else { continue }
+            var changed = false
+            if let walk, !config.bindings.contains(where: { $0.conditions.contains { $0.feature == "walking" && $0.op == ">" } }) {
+                var b = walk
+                b.id = UUID()
+                b.conditions = b.conditions.map { var c = $0; c.id = UUID(); return c }
+                config.bindings.insert(b, at: 0)
+                changed = true
+            }
+            for i in config.bindings.indices {
+                let b = config.bindings[i]
+                if b.name == "Forward" && b.key.uppercased() == "W" && b.conditions.map(\.feature) == ["leanForward"] {
+                    config.bindings[i].name = "Forward (lean)"
+                    config.bindings[i].enabled = false
+                    changed = true
+                }
+                if b.name == "Both arms up" && b.key == "5" {
+                    config.bindings[i].name = "Auto-run (both arms up)"
+                    config.bindings[i].key = autoRunKey
+                    changed = true
+                }
+            }
+            if changed { try? save(config, as: name) }
+        }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// One-time fix-up: adds the side-kick quick turns after the knee turns.
+    static func upgradeKickTurnsIfNeeded() {
+        let key = "BodyPad.upgrade.kickTurns"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        for name in list() {
+            guard case .success(var config) = load(name) else { continue }
+            guard !config.bindings.contains(where: { $0.conditions.contains { $0.feature.hasSuffix("LegOut") } }) else { continue }
+            let at = config.bindings.lastIndex { $0.conditions.contains { $0.feature == "legLift" } }
+                .map { $0 + 1 } ?? config.bindings.count
+            config.bindings.insert(contentsOf: kickTurns, at: at)
+            try? save(config, as: name)
+        }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// One-time fix-up: arm-out bindings still on the old 0.8 threshold, which a widescreen camera
+    /// hardly ever reaches, move to the new one.
+    static func upgradeArmOutIfNeeded() {
+        let key = "BodyPad.upgrade.armOutThreshold"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        for name in list() {
+            guard case .success(var config) = load(name) else { continue }
+            var changed = false
+            for i in config.bindings.indices {
+                for j in config.bindings[i].conditions.indices {
+                    let c = config.bindings[i].conditions[j]
+                    if c.feature.hasSuffix("ArmOut") && c.op == ">" && c.on == 0.8 && c.off == 0.6 {
+                        config.bindings[i].conditions[j].on = armOutOn
+                        config.bindings[i].conditions[j].off = armOutOff
+                        changed = true
+                    }
+                }
+            }
+            if changed { try? save(config, as: name) }
+        }
+        UserDefaults.standard.set(true, forKey: key)
     }
 
     static func seedTemplatesIfNeeded() {
@@ -268,17 +417,53 @@ enum ProfileStore {
                     deadZone: 0.03, saturation: 0.10, speed: 500, holdButton: "RMB"),
     ]
 
+    /// Lean back, but not while clearly leaning sideways to turn (a sideways lean can also read as back).
+    static var backConditions: [Condition] {
+        [Condition(feature: "leanForward", op: "<", on: -0.12, off: -0.08),
+         Condition(feature: "leanRight", op: "<", on: 0.12, off: 0.12),
+         Condition(feature: "leanRight", op: ">", on: -0.12, off: -0.12)]
+    }
+
+    /// Hold a knee up to turn that way. A clearly high knee, and not while stepping in place,
+    /// so walk-in-place steps don't turn you.
+    static var kneeTurns: [KeyBinding] {
+        [KeyBinding(name: "Turn left (raise left knee)", key: "LEFT", mode: "hold", cooldown: nil, enabled: true,
+                    conditions: [Condition(feature: "legLift", op: ">", on: 0.3, off: 0.2),
+                                 Condition(feature: "walking", op: "<", on: 0.5, off: 0.5)]),
+         KeyBinding(name: "Turn right (raise right knee)", key: "RIGHT", mode: "hold", cooldown: nil, enabled: true,
+                    conditions: [Condition(feature: "legLift", op: "<", on: -0.3, off: -0.2),
+                                 Condition(feature: "walking", op: "<", on: 0.5, off: 0.5)])]
+    }
+
+    /// Bind WoW's "Toggle Autorun" to this key (BodyPad can't send Num Lock, WoW's default).
+    static let autoRunKey = "`"
+
+    /// Kick a leg out to the side for a quick turn that way: the arrow is held 0.5 s (≈ 90° in WoW).
+    static var kickTurns: [KeyBinding] {
+        [KeyBinding(name: "Quick turn left (kick left leg out)", key: "LEFT", mode: "timed", cooldown: 0.6, enabled: true,
+                    holdDuration: 0.5,
+                    conditions: [Condition(feature: "leftLegOut", op: ">", on: 0.45, off: 0.3)]),
+         KeyBinding(name: "Quick turn right (kick right leg out)", key: "RIGHT", mode: "timed", cooldown: 0.6, enabled: true,
+                    holdDuration: 0.5,
+                    conditions: [Condition(feature: "rightLegOut", op: ">", on: 0.45, off: 0.3)])]
+    }
+
+    /// Arm straight out to the side reads about 0.6: sideways distances come in frame widths, and a
+    /// 16:9 camera is wider than tall, so they read smaller than the torso-length unit suggests.
+    static let armOutOn = 0.45, armOutOff = 0.35
+
     static let defaults: [KeyBinding] = [
         KeyBinding(name: "Walk in place", key: "W", mode: "hold", cooldown: nil, enabled: true,
                    conditions: [Condition(feature: "walking", op: ">", on: 0.5, off: 0.5)]),
-        KeyBinding(name: "Forward", key: "W", mode: "hold", cooldown: nil, enabled: true,
+        KeyBinding(name: "Forward (lean)", key: "W", mode: "hold", cooldown: nil, enabled: false,
                    conditions: [Condition(feature: "leanForward", op: ">", on: 0.12, off: 0.08)]),
         KeyBinding(name: "Back", key: "S", mode: "hold", cooldown: nil, enabled: true,
-                   conditions: [Condition(feature: "leanForward", op: "<", on: -0.12, off: -0.08)]),
-        KeyBinding(name: "Turn left", key: "A", mode: "hold", cooldown: nil, enabled: true,
+                   conditions: backConditions),
+        KeyBinding(name: "Turn left (lean)", key: "LEFT", mode: "hold", cooldown: nil, enabled: false,
                    conditions: [Condition(feature: "leanRight", op: "<", on: -0.15, off: -0.10)]),
-        KeyBinding(name: "Turn right", key: "D", mode: "hold", cooldown: nil, enabled: true,
+        KeyBinding(name: "Turn right (lean)", key: "RIGHT", mode: "hold", cooldown: nil, enabled: false,
                    conditions: [Condition(feature: "leanRight", op: ">", on: 0.15, off: 0.10)]),
+    ] + kneeTurns + kickTurns + [
         KeyBinding(name: "Jump", key: "SPACE", mode: "tap", cooldown: 0.6, enabled: true,
                    conditions: [Condition(feature: "hipRise", op: ">", on: 0.15, off: 0.08)]),
         KeyBinding(name: "Right arm up", key: "1", mode: "tap", cooldown: 0.8, enabled: true,
@@ -288,17 +473,17 @@ enum ProfileStore {
                    conditions: [Condition(feature: "leftArmRaise", op: ">", on: 0.3, off: 0.15),
                                 Condition(feature: "rightArmRaise", op: "<", on: 0.0, off: 0.15)]),
         KeyBinding(name: "Right arm out", key: "3", mode: "tap", cooldown: 0.8, enabled: true,
-                   conditions: [Condition(feature: "rightArmOut", op: ">", on: 0.8, off: 0.6),
+                   conditions: [Condition(feature: "rightArmOut", op: ">", on: armOutOn, off: armOutOff),
                                 Condition(feature: "rightArmRaise", op: "<", on: 0.3, off: 0.4)]),
         KeyBinding(name: "Left arm out", key: "4", mode: "tap", cooldown: 0.8, enabled: true,
-                   conditions: [Condition(feature: "leftArmOut", op: ">", on: 0.8, off: 0.6),
+                   conditions: [Condition(feature: "leftArmOut", op: ">", on: armOutOn, off: armOutOff),
                                 Condition(feature: "leftArmRaise", op: "<", on: 0.3, off: 0.4)]),
-        KeyBinding(name: "Both arms up", key: "5", mode: "tap", cooldown: 1.0, enabled: true,
+        KeyBinding(name: "Auto-run (both arms up)", key: autoRunKey, mode: "tap", cooldown: 1.0, enabled: true,
                    conditions: [Condition(feature: "leftArmRaise", op: ">", on: 0.3, off: 0.15),
                                 Condition(feature: "rightArmRaise", op: ">", on: 0.3, off: 0.15)]),
         KeyBinding(name: "Hands together", key: "TAB", mode: "tap", cooldown: 0.6, enabled: true,
                    conditions: [Condition(feature: "handsApart", op: "<", on: 0.25, off: 0.4)]),
-        KeyBinding(name: "Turn around (180°)", key: "D", mode: "timed", cooldown: 1.5, enabled: true,
+        KeyBinding(name: "Turn around (180°)", key: "RIGHT", mode: "timed", cooldown: 1.5, enabled: true,
                    holdDuration: 1.0,
                    conditions: [Condition(feature: "facingAway", op: ">", on: 0.5, off: 0.5)]),
         KeyBinding(name: "Crouch (interact/loot)", key: "CTRL+A", mode: "tap", cooldown: 1.0, enabled: true,

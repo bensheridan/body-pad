@@ -3,7 +3,7 @@ import Foundation
 /// Feature names for configuration files and editors.
 extension BodyFeatures {
     public static let featureNames = ["leanRight", "leanForward", "hipRise", "leftArmRaise", "rightArmRaise",
-                               "leftArmOut", "rightArmOut", "handsApart", "armsCrossed", "headYaw", "headPitch", "facingAway", "legLift", "stepRate", "walking"]
+                               "leftArmOut", "rightArmOut", "handsApart", "armsCrossed", "headYaw", "headPitch", "facingAway", "legLift", "leftLegOut", "rightLegOut", "stepRate", "walking"]
 
     /// Display name and a sensible range for each feature, for the editor.
     public static let featureInfo: [String: (label: String, range: ClosedRange<Double>)] = [
@@ -20,6 +20,8 @@ extension BodyFeatures {
         "headPitch": ("Head height (up +)", 0...0.8),
         "facingAway": ("Facing away (0/1)", 0...1),
         "legLift": ("Leg lift left (+) / right (−)", -0.5...0.5),
+        "leftLegOut": ("Left leg out to the side (kick)", -0.3...1.2),
+        "rightLegOut": ("Right leg out to the side (kick)", -0.3...1.2),
         "stepRate": ("Steps per second", 0...4),
         "walking": ("Walking (0/1)", 0...1),
     ]
@@ -39,6 +41,8 @@ extension BodyFeatures {
         case "headPitch": return headPitch
         case "facingAway": return facingAway
         case "legLift": return legLift
+        case "leftLegOut": return leftLegOut
+        case "rightLegOut": return rightLegOut
         case "stepRate": return stepRate
         case "walking": return walking
         default: return nil
