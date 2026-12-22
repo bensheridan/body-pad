@@ -116,9 +116,8 @@ final class ChristmasShapesScene: SKScene {
 
     // MARK: Nodes
 
-    private let figure = SKShapeNode()
-    private let figureGlow = SKShapeNode()
-    private let figureNode = SKNode()
+    private let figureNode = GingerbreadNode()
+    private let messagePanel = MessagePanel()
     private let shapeLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
     private let messageLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
     private let subMessageLabel = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
@@ -126,7 +125,7 @@ final class ChristmasShapesScene: SKScene {
     private var meterFills: [SKSpriteNode] = []
     private var meterLabels: [SKLabelNode] = []
     private var totalLabels: [SKLabelNode] = []
-    private var bones: [[SKShapeNode]] = []
+    private var elves: [ElfNode] = []
 
     override init(size: CGSize) {
         super.init(size: size)
@@ -147,33 +146,19 @@ final class ChristmasShapesScene: SKScene {
     // MARK: Setup
 
     private func buildScene() {
+        addChild(ShapesStage(size: size))
+
+        // The players, as elves, behind everything else.
         for slot in 0..<GameModel.playerCount {
-            var nodes: [SKShapeNode] = []
-            for _ in Joint.bones {
-                let node = SKShapeNode()
-                node.strokeColor = playerColor(slot).withAlphaComponent(0.55)
-                node.lineWidth = 16
-                node.lineCap = .round
-                node.zPosition = -5
-                addChild(node)
-                nodes.append(node)
-            }
-            bones.append(nodes)
+            let elf = ElfNode(color: playerColor(slot), castsShadow: true)
+            elf.zPosition = -5
+            addChild(elf)
+            elves.append(elf)
         }
 
         figureNode.position = CGPoint(x: size.width / 2, y: size.height / 2 - 120)
         figureNode.zPosition = 2
         addChild(figureNode)
-        figureGlow.strokeColor = SKColor(red: 1, green: 0.85, blue: 0.3, alpha: 0.35)
-        figureGlow.lineWidth = 60
-        figureGlow.lineCap = .round
-        figureGlow.lineJoin = .round
-        figureNode.addChild(figureGlow)
-        figure.strokeColor = .white
-        figure.lineWidth = 26
-        figure.lineCap = .round
-        figure.lineJoin = .round
-        figureNode.addChild(figure)
         figureNode.isHidden = true
 
         shapeLabel.fontSize = 72
@@ -190,13 +175,13 @@ final class ChristmasShapesScene: SKScene {
 
         messageLabel.fontSize = 96
         messageLabel.fontColor = .white
-        messageLabel.position = CGPoint(x: size.width / 2, y: size.height / 2 + 40)
         messageLabel.zPosition = 20
+        messagePanel.zPosition = 19
+        addChild(messagePanel)
         addChild(messageLabel)
 
         subMessageLabel.fontSize = 44
         subMessageLabel.fontColor = SKColor(white: 1, alpha: 0.85)
-        subMessageLabel.position = CGPoint(x: size.width / 2, y: size.height / 2 - 40)
         subMessageLabel.zPosition = 20
         addChild(subMessageLabel)
 
@@ -244,7 +229,7 @@ final class ChristmasShapesScene: SKScene {
         let players = model?.players ?? Array(repeating: nil, count: GameModel.playerCount)
         let present = players.compactMap { $0 }.count
         let aspect = aspectRatio()
-        drawSkeletons(players)
+        drawElves(players, time: currentTime)
 
         // Live match for whoever is in view.
         let current = order.isEmpty ? nil : currentShape()
@@ -255,6 +240,7 @@ final class ChristmasShapesScene: SKScene {
             }
         }
         updateMeters(live: live, players: players)
+        defer { layOutMessages() }
 
         switch state {
         case .waiting:
@@ -337,10 +323,8 @@ final class ChristmasShapesScene: SKScene {
         messageLabel.text = ""
         shapeLabel.text = "\(shape.emoji)  \(shape.name)"
         progressLabel.text = "Shape \(index + 1) of \(order.count)"
-        let path = Self.figurePath(for: shape)
-        figure.path = path
-        figureGlow.path = path
-        figure.strokeColor = .white
+        figureNode.show(shape)
+        figureNode.setGlow(GingerbreadNode.waitingGlow)
         figureNode.isHidden = false
         figureNode.setScale(0.35)
         let fraction = order.count > 1 ? Double(index) / Double(order.count - 1) : 0
@@ -364,7 +348,9 @@ final class ChristmasShapesScene: SKScene {
         messageLabel.text = best >= 0.85 ? "Perfect!" : (best >= 0.7 ? "Great!" : (best >= 0.5 ? "Good!" : "Oops!"))
         subMessageLabel.text = parts.joined(separator: "     ")
         subMessageLabel.fontColor = .white
-        figure.strokeColor = best >= 0.7 ? SKColor(red: 0.4, green: 1, blue: 0.5, alpha: 1) : SKColor(white: 0.7, alpha: 1)
+        shapeLabel.text = ""       // the verdict takes the title's place
+        progressLabel.text = ""
+        figureNode.setGlow(best >= 0.7 ? SKColor(red: 0.4, green: 1, blue: 0.5, alpha: 1) : SKColor(white: 0.7, alpha: 1))
 
         if best >= 0.85 {
             SoundFX.shared.catchStar()
@@ -419,48 +405,18 @@ final class ChristmasShapesScene: SKScene {
 
     // MARK: Drawing
 
-    /// Stick figure for a shape, centred on the hips, y up.
-    private static func figurePath(for shape: ShapePose) -> CGPath {
-        let u: CGFloat = 120
-        func end(_ start: CGPoint, _ degrees: Double, _ length: CGFloat) -> CGPoint {
-            let r = degrees * .pi / 180
-            return CGPoint(x: start.x + CGFloat(cos(r)) * length, y: start.y + CGFloat(sin(r)) * length)
+    /// While there's a figure to copy, words stay above and below it; otherwise they're in the middle.
+    private func layOutMessages() {
+        let x = size.width / 2
+        if currentShape() != nil {
+            messageLabel.position = CGPoint(x: x, y: size.height - 150)
+            subMessageLabel.position = CGPoint(x: x, y: 52)
+            messagePanel.fit(subMessageLabel)
+        } else {
+            messageLabel.position = CGPoint(x: x, y: size.height / 2 + 40)
+            subMessageLabel.position = CGPoint(x: x, y: size.height / 2 - 40)
+            messagePanel.fit(messageLabel, subMessageLabel)
         }
-        let path = CGMutablePath()
-        let neck = CGPoint(x: 0, y: 1.75 * u)
-        let hip = CGPoint(x: 0, y: 0)
-        path.move(to: neck)
-        path.addLine(to: hip)
-
-        let leftShoulder = CGPoint(x: -0.55 * u, y: 1.6 * u)
-        let rightShoulder = CGPoint(x: 0.55 * u, y: 1.6 * u)
-        path.move(to: leftShoulder)
-        path.addLine(to: rightShoulder)
-        let leftElbow = end(leftShoulder, shape.leftUpperArm, 1.0 * u)
-        path.move(to: leftShoulder)
-        path.addLine(to: leftElbow)
-        path.addLine(to: end(leftElbow, shape.leftForearm, 0.9 * u))
-        let rightElbow = end(rightShoulder, shape.rightUpperArm, 1.0 * u)
-        path.move(to: rightShoulder)
-        path.addLine(to: rightElbow)
-        path.addLine(to: end(rightElbow, shape.rightForearm, 0.9 * u))
-
-        let leftHip = CGPoint(x: -0.35 * u, y: 0)
-        let rightHip = CGPoint(x: 0.35 * u, y: 0)
-        path.move(to: leftHip)
-        path.addLine(to: rightHip)
-        let leftKnee = end(leftHip, shape.leftThigh, 1.2 * u)
-        path.move(to: leftHip)
-        path.addLine(to: leftKnee)
-        path.addLine(to: end(leftKnee, shape.leftShin, 1.1 * u))
-        let rightKnee = end(rightHip, shape.rightThigh, 1.2 * u)
-        path.move(to: rightHip)
-        path.addLine(to: rightKnee)
-        path.addLine(to: end(rightKnee, shape.rightShin, 1.1 * u))
-
-        let headRadius = 0.38 * u
-        path.addEllipse(in: CGRect(x: -headRadius, y: 1.75 * u + 0.1 * u, width: headRadius * 2, height: headRadius * 2))
-        return path
     }
 
     private func updateMeters(live: [Double?], players: [Pose?]) {
@@ -470,29 +426,15 @@ final class ChristmasShapesScene: SKScene {
             let fill = meterFills[slot]
             fill.yScale += (value - fill.yScale) * 0.3
             fill.isHidden = !present
-            meterLabels[slot].text = present ? (live[slot].map { "\(Int($0 * 100))%" } ?? "–") : ""
+            meterLabels[slot].setOutlined(present ? (live[slot].map { "\(Int($0 * 100))%" } ?? "–") : "")
             let showTotals = stars[0] + stars[1] > 0 || present
             totalLabels[slot].text = showTotals && (present || stars[slot] > 0) ? "P\(slot + 1)  \(stars[slot])⭐️" : ""
         }
     }
 
-    private func drawSkeletons(_ players: [Pose?]) {
-        for slot in 0..<min(players.count, bones.count) {
-            let nodes = bones[slot]
-            guard let pose = players[slot] else {
-                nodes.forEach { $0.path = nil }
-                continue
-            }
-            for (index, bone) in Joint.bones.enumerated() {
-                guard let a = pose[bone.0], let b = pose[bone.1] else {
-                    nodes[index].path = nil
-                    continue
-                }
-                let path = CGMutablePath()
-                path.move(to: CGPoint(x: (1 - a.x) * size.width, y: (1 - a.y) * size.height))
-                path.addLine(to: CGPoint(x: (1 - b.x) * size.width, y: (1 - b.y) * size.height))
-                nodes[index].path = path
-            }
+    private func drawElves(_ players: [Pose?], time: TimeInterval) {
+        for (slot, elf) in elves.enumerated() {
+            elf.update(pose: slot < players.count ? players[slot] : nil, in: size, time: time)
         }
     }
 

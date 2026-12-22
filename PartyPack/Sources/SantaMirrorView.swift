@@ -211,12 +211,12 @@ struct FestiveFrame: View {
 
     var body: some View {
         VStack {
+            Spacer()
+            // At the bottom, where it can't cover anyone's face or hat.
             Text("🎄 Merry Christmas! 🎄")
-                .font(.system(size: 84, weight: .heavy, design: .rounded))
+                .font(.system(size: 72, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .shadow(color: .red, radius: 12)
-                .padding(.top, 40)
-            Spacer()
             HStack {
                 Text(count == 0 ? "Come and stand in front of the camera" :
                      count == 1 ? "1 elf spotted 🧝" : "\(count) elves spotted 🧝")
