@@ -34,7 +34,7 @@ final class PongScene: SKScene {
     private var serveAt: TimeInterval = 0
     private var serveDirection: CGFloat = 1
     private var lastUpdate: TimeInterval = 0
-    private var gameOver = false
+    private var gameOverAt: TimeInterval?
     private var isSetUp = false
 
     override init(size: CGSize) {
@@ -135,8 +135,9 @@ final class PongScene: SKScene {
         let humans = players.compactMap { $0 }.count
         movePaddles(players: players, dt: dt)
 
-        if gameOver {
-            if players.contains(where: { $0.map(Self.bothHandsUp) ?? false }) {
+        if let gameOverAt {
+            // Leave the result up for a moment: hands are often raised when the last point is scored.
+            if currentTime - gameOverAt > 3, players.contains(where: { $0.map(Self.bothHandsUp) ?? false }) {
                 startNewGame(at: currentTime)
             }
             return
@@ -265,7 +266,7 @@ final class PongScene: SKScene {
         scores[slot] += 1
         updateScoreLabel()
         if scores[slot] >= winningScore {
-            gameOver = true
+            gameOverAt = now
             velocity = .zero
             ball.position = CGPoint(x: size.width / 2, y: size.height / 2)
             let player2Human = (model?.players[1] ?? nil) != nil
@@ -279,7 +280,7 @@ final class PongScene: SKScene {
 
     private func startNewGame(at time: TimeInterval) {
         scores = [0, 0]
-        gameOver = false
+        gameOverAt = nil
         updateScoreLabel()
         messageLabel.text = ""
         resetBall(towards: Bool.random() ? 1 : -1, at: time)

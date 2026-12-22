@@ -76,6 +76,9 @@ struct RootView: View {
             // Players cut out into the scene: switched off for now (the mask edges look fuzzy).
             // To bring it back, add screens here, e.g. [.presents, .dodge].
             model.wantsCutout = RootView.cutoutScreens.contains(screen)
+            // Moving your body doesn't count as using the remote, so stop the screen saver
+            // from starting in the middle of a game.
+            UIApplication.shared.isIdleTimerDisabled = screen != .home
         }
     }
 }

@@ -63,7 +63,7 @@ final class SnowballDodgeScene: SKScene {
     }
 
     private final class PlayerState {
-        var standingHeadY: Double?
+        var standing = StandingHeight()
         var lastLeftLift: TimeInterval = -.infinity    // player's own left leg (screen left in the mirror)
         var lastRightLift: TimeInterval = -.infinity
         var stance: Stance?
@@ -75,6 +75,7 @@ final class SnowballDodgeScene: SKScene {
             score = 0
             dodges = 0
             hits = 0
+            standing.reset()    // a different person may be playing this round
         }
     }
 
@@ -300,14 +301,7 @@ final class SnowballDodgeScene: SKScene {
             let head = pose[.nose] ?? Pose.Point(x: shoulderX, y: shoulderY - torso * 0.35, confidence: 0)
             let lean = -(head.x - hipX) * aspect / torso      // mirrored: + = screen right
 
-            let standing = ps.standingHeadY ?? head.y
-            let squat = (head.y - standing) / torso            // image y grows downward
-            // Follow the standing height slowly, but not while squatting (and snap up if taller).
-            if head.y < standing {
-                ps.standingHeadY = head.y
-            } else if squat < squatToDodge / 2 {
-                ps.standingHeadY = standing + (head.y - standing) * 0.03
-            }
+            let squat = ps.standing.update(headY: head.y, torso: torso, time: time)
 
             let stance = Stance(lean: lean, squat: squat)
             ps.stance = stance
@@ -339,7 +333,7 @@ final class SnowballDodgeScene: SKScene {
         let shoulder = screen((ls.x + rs.x) / 2, (ls.y + rs.y) / 2)
         let torso = hypot(shoulder.x - hip.x, shoulder.y - hip.y)
         guard torso > 20 else { return nil }
-        let standingY = playerStates[slot].standingHeadY.map { (1 - $0) * size.height } ?? (shoulder.y + torso * 0.35)
+        let standingY = playerStates[slot].standing.headY.map { (1 - $0) * size.height } ?? (shoulder.y + torso * 0.35)
         return (hip.x, CGFloat(standingY), torso)
     }
 

@@ -67,7 +67,7 @@ final class PresentCatchScene: SKScene {
     private var nextSpawn: TimeInterval = 0
     private var lastUpdate: TimeInterval = 0
     private var lastCountdownBeep = 0
-    private var noPlayersSince: TimeInterval?
+    private var lineup = Lineup()
     private var santaDirection: CGFloat = 1
     private var isSetUp = false
     /// The players themselves, cut out of the camera and standing in the scene.
@@ -207,6 +207,7 @@ final class PresentCatchScene: SKScene {
 
         let players = model?.players ?? Array(repeating: nil, count: GameModel.playerCount)
         let present = players.compactMap { $0 }.count
+        lineup.see(Set(players.indices.filter { players[$0] != nil }), at: currentTime)
 
         animateSnow(dt: dt)
         animateSanta(dt: dt, time: currentTime)
@@ -243,6 +244,7 @@ final class PresentCatchScene: SKScene {
                 SoundFX.shared.go()
                 scores = [0, 0]
                 caught = [0, 0]
+                lineup.lock(at: currentTime)
                 state = .playing(startedAt: currentTime)
                 nextSpawn = currentTime + 0.5
             }
@@ -259,17 +261,17 @@ final class PresentCatchScene: SKScene {
                 nextSpawn = currentTime + interval
             }
             moveItems(dt: dt, hands: hands)
-            updateScoreLabels(players: present)
+            // Anyone who steps in and catches something is playing too.
+            for slot in caught.indices where caught[slot] > 0 { lineup.add(slot) }
+            updateScoreLabels(players: lineup.slots.count)
+            subMessageLabel.text = lineup.missing(at: currentTime)
+                .map { "Player \($0 + 1), come back!" }.joined(separator: "  ·  ")
 
-            if present == 0 {
-                let since = noPlayersSince ?? currentTime
-                noPlayersSince = since
-                if currentTime - since > 4 { resetToWaiting() }
-            } else {
-                noPlayersSince = nil
+            if remaining <= 0 {
+                finishRound(at: currentTime, players: lineup.slots.count)
+            } else if present == 0, lineup.everyoneGone(at: currentTime, grace: 4) {
+                resetToWaiting()
             }
-
-            if remaining <= 0 { finishRound(at: currentTime, players: present) }
 
         case .results(let shownAt):
             moveItems(dt: dt, hands: [])
@@ -289,7 +291,6 @@ final class PresentCatchScene: SKScene {
 
     private func resetToWaiting() {
         clearItems()
-        noPlayersSince = nil
         state = .waiting
     }
 

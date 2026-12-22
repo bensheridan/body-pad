@@ -62,6 +62,7 @@ final class ReindeerRaceScene: SKScene {
     private var lastUpdate: TimeInterval = 0
     private var lastBeep = 0
     private var firstFinishAt: TimeInterval?
+    private var lineup = Lineup()
     private var isSetUp = false
 
     // MARK: Nodes
@@ -200,8 +201,15 @@ final class ReindeerRaceScene: SKScene {
         let players = model?.players ?? Array(repeating: nil, count: GameModel.playerCount)
         let present = players.compactMap { $0 }.count
 
-        // Rudolph takes lane 2 when only player 1 is here.
-        runners[1].isComputer = players[0] != nil && players[1] == nil
+        lineup.see(Set(players.indices.filter { players[$0] != nil }), at: currentTime)
+
+        // Rudolph takes the empty lane when only one player is here. Fixed once the race starts.
+        switch state {
+        case .waiting, .countdown:
+            for lane in 0..<2 { runners[lane].isComputer = players[lane] == nil && players[1 - lane] != nil }
+        case .racing, .results:
+            break
+        }
 
         switch state {
         case .waiting:
@@ -227,6 +235,12 @@ final class ReindeerRaceScene: SKScene {
                     SoundFX.shared.countdown()
                 }
             } else {
+                lineup.lock(at: currentTime)
+                guard !lineup.slots.isEmpty else {
+                    state = .waiting
+                    break
+                }
+                for lane in 0..<2 { runners[lane].isComputer = !lineup.slots.contains(lane) }
                 messageLabel.text = "GO!"
                 subMessageLabel.text = ""
                 SoundFX.shared.go()
@@ -249,11 +263,13 @@ final class ReindeerRaceScene: SKScene {
                 checkFinish(runner, lane: lane, elapsed: elapsed, time: currentTime)
             }
 
-            let racing = (0..<2).filter { players[$0] != nil || runners[$0].isComputer }
-            let allDone = !racing.isEmpty && racing.allSatisfy { runners[$0].finishedAt != nil }
+            let allDone = runners.allSatisfy { $0.finishedAt != nil }
             let timedOut = firstFinishAt.map { currentTime - $0 > 10 } ?? false
             if allDone || timedOut {
                 showResults(at: currentTime, startedAt: startedAt)
+            } else if firstFinishAt == nil, lineup.everyoneGone(at: currentTime, grace: 4) {
+                runners.forEach { $0.reset() }    // everyone wandered off
+                state = .waiting
             }
 
         case .results(let shownAt):
@@ -399,7 +415,9 @@ final class ReindeerRaceScene: SKScene {
         tag.alpha = active ? 1 : 0.3
 
         let label = speedLabels[lane]
-        if !active {
+        if case .racing = state, !active, runner.finishedAt == nil {
+            label.text = "Player \(lane + 1), come back!"
+        } else if !active {
             label.text = lane == 1 ? "Player 2 can join – stand on the right" : "Player 1 – stand on the left"
         } else if let finished = runner.finishedAt {
             label.text = String(format: "🏁 %.1f s", finished)
