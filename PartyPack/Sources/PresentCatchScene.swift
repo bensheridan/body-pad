@@ -50,14 +50,14 @@ final class PresentCatchScene: SKScene {
 
     // MARK: Nodes and state
 
-    private let santa = SKLabelNode(text: "🛷🎅")
+    private let santa = SleighNode()
     private let timerLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
     private let teamLabel = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
     private let messageLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
     private let subMessageLabel = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
     private var scoreLabels: [SKLabelNode] = []
     private var handNodes: [[SKShapeNode]] = []     // [player][hand]
-    private var bones: [[SKShapeNode]] = []
+    private var elves: [ElfNode] = []
     private var snow: [(node: SKShapeNode, speed: CGFloat, drift: CGFloat)] = []
 
     private var items: [FallingItem] = []
@@ -122,41 +122,30 @@ final class PresentCatchScene: SKScene {
             addChild(tree)
         }
 
-        // Player skeletons, faint, behind everything else.
+        // The players, as elves, behind everything else.
         for slot in 0..<GameModel.playerCount {
-            var nodes: [SKShapeNode] = []
-            for _ in Joint.bones {
-                let node = SKShapeNode()
-                node.strokeColor = playerColor(slot).withAlphaComponent(0.3)
-                node.lineWidth = 14
-                node.lineCap = .round
-                node.zPosition = -10
-                addChild(node)
-                nodes.append(node)
-            }
-            bones.append(nodes)
+            let elf = ElfNode(color: playerColor(slot))
+            elf.zPosition = -10
+            addChild(elf)
+            elves.append(elf)
         }
 
-        // Hands (mittens).
+        // Rings showing where each hand catches (the elf wears the mittens).
         for slot in 0..<GameModel.playerCount {
             var hands: [SKShapeNode] = []
             for _ in 0..<2 {
                 let hand = SKShapeNode(circleOfRadius: handRadius)
-                hand.fillColor = playerColor(slot).withAlphaComponent(0.55)
+                hand.fillColor = playerColor(slot).withAlphaComponent(0.2)
                 hand.strokeColor = .white
                 hand.lineWidth = 5
                 hand.zPosition = 5
                 hand.isHidden = true
-                let glove = emojiNode("🧤", size: 54)
-                hand.addChild(glove)
                 addChild(hand)
                 hands.append(hand)
             }
             handNodes.append(hands)
         }
 
-        santa.fontSize = 110
-        santa.verticalAlignmentMode = .center
         santa.position = CGPoint(x: size.width / 2, y: size.height - 110)
         santa.zPosition = 3
         addChild(santa)
@@ -174,13 +163,13 @@ final class PresentCatchScene: SKScene {
 
         timerLabel.fontSize = 72
         timerLabel.fontColor = .white
-        timerLabel.position = CGPoint(x: size.width / 2, y: size.height - 250)
+        timerLabel.position = CGPoint(x: size.width / 2, y: size.height - 290)
         timerLabel.zPosition = 10
         addChild(timerLabel)
 
         teamLabel.fontSize = 34
         teamLabel.fontColor = SKColor(white: 1, alpha: 0.75)
-        teamLabel.position = CGPoint(x: size.width / 2, y: size.height - 300)
+        teamLabel.position = CGPoint(x: size.width / 2, y: size.height - 338)
         teamLabel.zPosition = 10
         addChild(teamLabel)
 
@@ -211,9 +200,9 @@ final class PresentCatchScene: SKScene {
 
         animateSnow(dt: dt)
         animateSanta(dt: dt, time: currentTime)
-        // Show the real players when the cut-out is running; stick figures otherwise.
+        // Show the real players when the cut-out is running; elves otherwise.
         cutoutNode.refresh(from: model)
-        drawSkeletons(cutoutNode.isShowing ? Array(repeating: nil, count: players.count) : players)
+        drawElves(cutoutNode.isShowing ? Array(repeating: nil, count: players.count) : players, time: currentTime)
         let hands = updateHands(players)
 
         switch state {
@@ -391,9 +380,9 @@ final class PresentCatchScene: SKScene {
         ]))
 
         let popup = SKLabelNode(fontNamed: "AvenirNext-Heavy")
-        popup.text = points > 0 ? "+\(points)" : "\(points)"
         popup.fontSize = 56
         popup.fontColor = points > 0 ? playerColor(slot) : .red
+        popup.setOutlined(points > 0 ? "+\(points)" : "\(points)")
         popup.position = node.position
         popup.zPosition = 15
         addChild(popup)
@@ -451,7 +440,7 @@ final class PresentCatchScene: SKScene {
             hand.run(.sequence([
                 .run { hand.fillColor = SKColor.red.withAlphaComponent(0.8) },
                 .wait(forDuration: 0.3),
-                .run { [weak self] in hand.fillColor = (self?.playerColor(slot) ?? .white).withAlphaComponent(0.55) },
+                .run { [weak self] in hand.fillColor = (self?.playerColor(slot) ?? .white).withAlphaComponent(0.2) },
             ]), withKey: "flash")
         }
     }
@@ -489,27 +478,14 @@ final class PresentCatchScene: SKScene {
         } else if santa.position.x < 150 {
             santaDirection = 1
         }
-        santa.xScale = santaDirection > 0 ? -1 : 1   // face the direction of travel
+        santa.xScale = santaDirection    // face the direction of travel
+        santa.animate(time: time)
         santa.position.y = size.height - 110 + CGFloat(sin(time * 2)) * 18
     }
 
-    private func drawSkeletons(_ players: [Pose?]) {
-        for slot in 0..<min(players.count, bones.count) {
-            let nodes = bones[slot]
-            guard let pose = players[slot] else {
-                nodes.forEach { $0.path = nil }
-                continue
-            }
-            for (index, bone) in Joint.bones.enumerated() {
-                guard let a = pose[bone.0], let b = pose[bone.1] else {
-                    nodes[index].path = nil
-                    continue
-                }
-                let path = CGMutablePath()
-                path.move(to: screenPoint(x: a.x, y: a.y))
-                path.addLine(to: screenPoint(x: b.x, y: b.y))
-                nodes[index].path = path
-            }
+    private func drawElves(_ players: [Pose?], time: TimeInterval) {
+        for (slot, elf) in elves.enumerated() {
+            elf.update(pose: slot < players.count ? players[slot] : nil, in: size, time: time)
         }
     }
 

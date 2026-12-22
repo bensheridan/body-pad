@@ -2,6 +2,7 @@ import SpriteKit
 import BodyKit
 
 /// Snowball Dodge: obstacles fly out of the TV towards you.
+/// Set on a snowy lane (`SnowyLane`); obstacles are drawn by `DodgeObstacleNode`.
 /// Ice boxes are aimed at one player at a time (in that player's colour) and stop just to one side
 /// of their head – lean the other way to get out of the box. Boxes alternate between players so you
 /// never both lean at once. Garlands span everyone: squat under them.
@@ -43,20 +44,22 @@ final class SnowballDodgeScene: SKScene {
         let target: Int?          // player slot for boxes; nil = everyone (garland)
         let side: Side?
         let finalRect: CGRect     // where it ends up on screen when it reaches the player
-        let node: SKShapeNode
-        let label: SKLabelNode
+        let node: DodgeObstacleNode
+        let shadow: SKSpriteNode  // on the snow underneath, showing how close it is
+        let groundY: CGFloat      // snow level where it meets the player
         let spawnedAt: TimeInterval
         let travel: TimeInterval
         var judged = false
 
-        init(kind: Kind, target: Int?, side: Side?, finalRect: CGRect, node: SKShapeNode, label: SKLabelNode,
-             spawnedAt: TimeInterval, travel: TimeInterval) {
+        init(kind: Kind, target: Int?, side: Side?, finalRect: CGRect, node: DodgeObstacleNode,
+             shadow: SKSpriteNode, groundY: CGFloat, spawnedAt: TimeInterval, travel: TimeInterval) {
             self.kind = kind
             self.target = target
             self.side = side
             self.finalRect = finalRect
             self.node = node
-            self.label = label
+            self.shadow = shadow
+            self.groundY = groundY
             self.spawnedAt = spawnedAt
             self.travel = travel
         }
@@ -100,9 +103,11 @@ final class SnowballDodgeScene: SKScene {
     private lazy var cutoutNode = PlayerCutoutNode(size: size)
     private var lastUpdateTime: TimeInterval = 0
 
-    private var vanishingPoint: CGPoint { CGPoint(x: size.width / 2, y: size.height * 0.6) }
+    private lazy var perspective = LanePerspective(vanishingPoint: CGPoint(x: size.width / 2, y: size.height * 0.6))
+    private lazy var lane = SnowyLane(size: size, perspective: perspective)
+    private let messagePanel = MessagePanel()
 
-    private var bones: [[SKShapeNode]] = []
+    private var elves: [ElfNode] = []
     private var markers: [SKShapeNode] = []
     private var scoreLabels: [SKLabelNode] = []
     private let timerLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
@@ -131,39 +136,15 @@ final class SnowballDodgeScene: SKScene {
         cutoutNode.zPosition = -12
         addChild(cutoutNode)
 
-        // Tunnel lines converging on the vanishing point.
-        let tunnel = SKShapeNode()
-        let path = CGMutablePath()
-        let corners = [CGPoint(x: 0, y: 0), CGPoint(x: size.width, y: 0),
-                       CGPoint(x: 0, y: size.height), CGPoint(x: size.width, y: size.height)]
-        for corner in corners {
-            path.move(to: corner)
-            path.addLine(to: vanishingPoint)
-        }
-        for depth in [0.25, 0.45, 0.7] {
-            let s = CGFloat(depth)
-            path.addRect(CGRect(x: vanishingPoint.x - size.width / 2 * s, y: vanishingPoint.y - size.height * 0.6 * s,
-                                width: size.width * s, height: size.height * s))
-        }
-        tunnel.path = path
-        tunnel.strokeColor = SKColor(red: 0.6, green: 0.8, blue: 1, alpha: 0.25)
-        tunnel.lineWidth = 3
-        tunnel.zPosition = -30
-        addChild(tunnel)
+        addChild(lane)
+        DodgeObstacleNode.preload()
 
-        // Faint player skeletons.
+        // The players, as elves, behind everything else.
         for slot in 0..<GameModel.playerCount {
-            var nodes: [SKShapeNode] = []
-            for _ in Joint.bones {
-                let node = SKShapeNode()
-                node.strokeColor = playerColor(slot).withAlphaComponent(0.35)
-                node.lineWidth = 14
-                node.lineCap = .round
-                node.zPosition = -20
-                addChild(node)
-                nodes.append(node)
-            }
-            bones.append(nodes)
+            let elf = ElfNode(color: playerColor(slot), castsShadow: true)
+            elf.zPosition = -20
+            addChild(elf)
+            elves.append(elf)
         }
 
         // Dodge markers: where your head is relative to standing straight.
@@ -201,6 +182,9 @@ final class SnowballDodgeScene: SKScene {
         timerLabel.zPosition = 30
         addChild(timerLabel)
 
+        messagePanel.zPosition = 39
+        addChild(messagePanel)
+
         messageLabel.fontSize = 96
         messageLabel.fontColor = .white
         messageLabel.position = CGPoint(x: size.width / 2, y: size.height / 2 + 60)
@@ -217,13 +201,16 @@ final class SnowballDodgeScene: SKScene {
     // MARK: Frame loop
 
     override func update(_ currentTime: TimeInterval) {
+        let dt = lastUpdateTime == 0 ? 0 : CGFloat(min(currentTime - lastUpdateTime, 1.0 / 20.0))
         lastUpdateTime = currentTime
         let players = model?.players ?? Array(repeating: nil, count: GameModel.playerCount)
         let present = players.compactMap { $0 }.count
-        // Show the real players when the cut-out is running; stick figures otherwise.
+        // Show the real players when the cut-out is running; elves otherwise.
         cutoutNode.refresh(from: model)
-        drawSkeletons(cutoutNode.isShowing ? Array(repeating: nil, count: players.count) : players)
+        drawElves(cutoutNode.isShowing ? Array(repeating: nil, count: players.count) : players, time: currentTime)
         updateStances(players, time: currentTime)
+        lane.advance(by: dt, speed: laneSpeed(at: currentTime))
+        defer { messagePanel.fit(messageLabel, subMessageLabel) }
 
         switch state {
         case .waiting:
@@ -390,13 +377,16 @@ final class SnowballDodgeScene: SKScene {
         let present = (0..<players.count).filter { players[$0] != nil }
         guard !present.isEmpty else { return }
 
-        let node = SKShapeNode()
-        node.zPosition = 5
-        node.lineWidth = 6
-        let label = SKLabelNode(fontNamed: "AvenirNext-Heavy")
-        label.verticalAlignmentMode = .center
-        label.zPosition = 6
-        let travel = 2.4 - 1.0 * progress
+        func launch(_ kind: Kind, _ look: DodgeObstacleNode.Look, target: Int?, side: Side? = nil, rect: CGRect, groundY: CGFloat) {
+            let node = DodgeObstacleNode(look, slot: target ?? 0, size: rect.size)
+            let shadow = SKSpriteNode(texture: Art.shadow, size: CGSize(width: rect.width, height: min(rect.width * 0.22, 60)))
+            shadow.zPosition = -20.6
+            addChild(shadow)
+            addChild(node)
+            obstacles.append(Obstacle(kind: kind, target: target, side: side, finalRect: rect, node: node, shadow: shadow,
+                                      groundY: groundY, spawnedAt: time, travel: travel))
+        }
+        let travel = travelTime(progress)
 
         // About one in four is a garland for everyone (never two in a row).
         if !lastWasGarland, Double.random(in: 0..<1) < 0.25 {
@@ -407,13 +397,8 @@ final class SnowballDodgeScene: SKScene {
             // A band hanging from above down to a little below head height.
             let bottom = headY - torso * 0.22
             let rect = CGRect(x: -40, y: bottom, width: size.width + 80, height: size.height - bottom + 40)
-            node.fillColor = SKColor(red: 0.1, green: 0.55, blue: 0.2, alpha: 0.85)
-            node.strokeColor = SKColor(red: 1, green: 0.85, blue: 0.2, alpha: 1)
-            label.text = "🎄  ⬇️ SQUAT ⬇️  🎄"
-            addChild(node)
-            addChild(label)
-            obstacles.append(Obstacle(kind: .garland, target: nil, side: nil, finalRect: rect, node: node, label: label,
-                                      spawnedAt: time, travel: travel))
+            let groundY = present.compactMap { snowLevel(under: $0, players: players) }.min() ?? 100
+            launch(.garland, .garland(groundBelow: bottom - groundY, thickness: torso * 0.42), target: nil, rect: rect, groundY: groundY)
             return
         }
         lastWasGarland = false
@@ -424,6 +409,7 @@ final class SnowballDodgeScene: SKScene {
         nextTarget = slot + 1
         guard let g = geometry(of: slot, players: players) else { return }
 
+        let groundY = snowLevel(under: slot, players: players) ?? 100
         let roll = Double.random(in: 0..<1)
 
         // Logs under one foot – lift that leg. (Screen left is the player's own left in the mirror.)
@@ -432,14 +418,7 @@ final class SnowballDodgeScene: SKScene {
             let feetY = footY(of: slot, players: players) ?? (g.headY - 3.1 * g.torso)
             let footX = g.neutralX + (side == .left ? -0.3 : 0.3) * g.torso
             let rect = CGRect(x: footX - 0.4 * g.torso, y: feetY - 0.05 * g.torso, width: 0.8 * g.torso, height: 0.32 * g.torso)
-            node.fillColor = SKColor(red: 0.9, green: 0.15, blue: 0.2, alpha: 0.9)
-            node.strokeColor = playerColor(slot)
-            node.lineWidth = 10
-            label.text = side == .left ? "🦵 LEFT" : "RIGHT 🦵"
-            addChild(node)
-            addChild(label)
-            obstacles.append(Obstacle(kind: .log, target: slot, side: side, finalRect: rect, node: node, label: label,
-                                      spawnedAt: time, travel: travel))
+            launch(.log, .log(leftLeg: side == .left), target: slot, side: side, rect: rect, groundY: rect.minY)
             return
         }
 
@@ -450,14 +429,7 @@ final class SnowballDodgeScene: SKScene {
             let cx = g.neutralX + (side == .left ? -1.05 : 1.05) * g.torso
             let cy = g.headY - 0.45 * g.torso
             let rect = CGRect(x: cx - w / 2, y: cy - w / 2, width: w, height: w)
-            node.fillColor = playerColor(slot).withAlphaComponent(0.35)
-            node.strokeColor = SKColor(red: 1, green: 0.85, blue: 0.2, alpha: 1)
-            node.lineWidth = 8
-            label.text = "🎁"
-            addChild(node)
-            addChild(label)
-            obstacles.append(Obstacle(kind: .present, target: slot, side: side, finalRect: rect, node: node, label: label,
-                                      spawnedAt: time, travel: travel))
+            launch(.present, .present, target: slot, side: side, rect: rect, groundY: groundY)
             return
         }
 
@@ -465,14 +437,7 @@ final class SnowballDodgeScene: SKScene {
         if roll < 0.6 {
             let r = CGFloat(leanToDodge) * g.torso
             let rect = CGRect(x: g.neutralX - r, y: g.headY - r, width: r * 2, height: r * 2)
-            node.fillColor = .white
-            node.strokeColor = playerColor(slot)
-            node.lineWidth = 10
-            label.text = "❄️"
-            addChild(node)
-            addChild(label)
-            obstacles.append(Obstacle(kind: .snowball, target: slot, side: nil, finalRect: rect, node: node, label: label,
-                                      spawnedAt: time, travel: travel))
+            launch(.snowball, .snowball, target: slot, rect: rect, groundY: groundY)
             return
         }
 
@@ -482,52 +447,28 @@ final class SnowballDodgeScene: SKScene {
         let outer = 0.95 * g.torso
         let minX = side == .right ? g.neutralX - inner : g.neutralX - outer
         let rect = CGRect(x: minX, y: g.headY - 0.45 * g.torso, width: inner + outer, height: 0.9 * g.torso)
-
-        node.fillColor = playerColor(slot).withAlphaComponent(0.6)
-        node.strokeColor = .white
-        label.text = side == .right ? "⬅️" : "➡️"
-        addChild(node)
-        addChild(label)
-        obstacles.append(Obstacle(kind: .box, target: slot, side: side, finalRect: rect, node: node, label: label,
-                                  spawnedAt: time, travel: travel))
+        launch(.box, .ice(arrowRight: side == .left), target: slot, side: side, rect: rect, groundY: groundY)
     }
 
     private func moveObstacles(now: TimeInterval, players: [Pose?]) {
         var keep: [Obstacle] = []
-        let vp = vanishingPoint
         for obstacle in obstacles {
             let t = (now - obstacle.spawnedAt) / obstacle.travel   // 0 far away … 1 at the player
             let z = 1 - t
             if z < -0.25 {
                 obstacle.node.removeFromParent()
-                obstacle.label.removeFromParent()
+                obstacle.shadow.removeFromParent()
                 continue
             }
             // Perspective: grow out of the vanishing point towards where it will meet the player.
-            let scale = CGFloat(1 / (1 + max(z, -0.1) * 7))   // clamp so it never flips past the camera
             let final = obstacle.finalRect
-            let center = CGPoint(x: vp.x + (final.midX - vp.x) * scale, y: vp.y + (final.midY - vp.y) * scale)
-            let rect = CGRect(x: center.x - final.width * scale / 2, y: center.y - final.height * scale / 2,
-                              width: final.width * scale, height: final.height * scale)
-            if obstacle.kind == .snowball {
-                obstacle.node.path = CGPath(ellipseIn: rect, transform: nil)
-            } else {
-                obstacle.node.path = CGPath(roundedRect: rect, cornerWidth: min(14 * scale, rect.width / 3),
-                                            cornerHeight: min(14 * scale, rect.height / 3), transform: nil)
-            }
-            obstacle.label.position = CGPoint(x: rect.midX, y: rect.midY)
-            let baseFont: CGFloat
-            switch obstacle.kind {
-            case .garland: baseFont = 60
-            case .snowball: baseFont = 50
-            case .log: baseFont = 40
-            case .present: baseFont = 110
-            case .box: baseFont = 80
-            }
-            obstacle.label.fontSize = baseFont * scale
-            let alpha = z < 0 ? CGFloat(max(0, 1 + z * 4)) : CGFloat(min(1, 0.3 + t))
-            obstacle.node.alpha = alpha
-            obstacle.label.alpha = alpha
+            obstacle.node.position = perspective.project(CGPoint(x: final.midX, y: final.midY), z: CGFloat(z))
+            obstacle.node.show(scale: perspective.scale(at: CGFloat(z)))
+            obstacle.node.zPosition = 5 + CGFloat(min(t, 1)) * 10    // nearer ones in front
+            obstacle.node.alpha = z < 0 ? CGFloat(max(0, 1 + z * 4)) : CGFloat(min(1, 0.4 + t * 3))
+            obstacle.shadow.position = perspective.project(CGPoint(x: final.midX, y: obstacle.groundY), z: CGFloat(z))
+            obstacle.shadow.setScale(perspective.scale(at: CGFloat(z)))
+            obstacle.shadow.alpha = obstacle.node.alpha
 
             // Presents can be grabbed as you reach for them in the last part of their flight.
             if !obstacle.judged, obstacle.kind == .present, t >= 0.8, let slot = obstacle.target,
@@ -535,7 +476,7 @@ final class SnowballDodgeScene: SKScene {
                 obstacle.judged = true
                 judge(obstacle, players: players)
                 obstacle.node.isHidden = true    // caught – the popup shows where it went
-                obstacle.label.isHidden = true
+                obstacle.shadow.isHidden = true
             }
 
             if !obstacle.judged && z <= 0 {
@@ -579,6 +520,9 @@ final class SnowballDodgeScene: SKScene {
                 ps.score += bonusPoints
                 ps.dodges += 1
                 anyBonus = true
+                obstacle.node.isHidden = true
+                obstacle.shadow.isHidden = true
+                snowBurst(at: CGPoint(x: obstacle.finalRect.midX, y: obstacle.finalRect.midY), scale: 1)
                 popup("SMASH! +\(bonusPoints)", color: playerColor(slot), at: CGPoint(x: obstacle.finalRect.midX, y: obstacle.finalRect.midY))
                 continue
             default:
@@ -608,6 +552,10 @@ final class SnowballDodgeScene: SKScene {
                 ps.score = max(0, ps.score - hitPenalty)
                 anyHit = true
                 splat(slot: slot, players: players)
+                if obstacle.kind == .snowball || obstacle.kind == .box {
+                    obstacle.node.isHidden = true    // it burst on you
+                    obstacle.shadow.isHidden = true
+                }
             } else {
                 ps.dodges += 1
                 ps.score += dodgePoints
@@ -630,24 +578,15 @@ final class SnowballDodgeScene: SKScene {
         if let pose = players[slot], let nose = pose[.nose] {
             point = CGPoint(x: (1 - nose.x) * size.width, y: (1 - nose.y) * size.height)
         }
-        let splat = SKLabelNode(text: "💥")
-        splat.fontSize = 220
-        splat.verticalAlignmentMode = .center
-        splat.position = point
-        splat.zPosition = 50
-        addChild(splat)
-        splat.run(.sequence([
-            .group([.scale(to: 1.3, duration: 0.15), .fadeOut(withDuration: 0.6)]),
-            .removeFromParent(),
-        ]))
+        snowBurst(at: point, scale: 1.7)
         popup("-\(hitPenalty)", color: .red, at: markers[slot].position)
     }
 
     private func popup(_ text: String, color: SKColor, at point: CGPoint) {
         let label = SKLabelNode(fontNamed: "AvenirNext-Heavy")
-        label.text = text
         label.fontSize = 48
         label.fontColor = color
+        label.setOutlined(text)
         label.position = CGPoint(x: point.x, y: point.y + 60)
         label.zPosition = 45
         addChild(label)
@@ -691,6 +630,21 @@ final class SnowballDodgeScene: SKScene {
 
     // MARK: Drawing helpers
 
+    /// Seconds an obstacle takes to reach the players; shorter as the round goes on.
+    private func travelTime(_ progress: Double) -> Double { 2.4 - 1.0 * progress }
+
+    /// The scenery rushes past as fast as the obstacles during a round, and drifts gently otherwise.
+    private func laneSpeed(at time: TimeInterval) -> CGFloat {
+        guard case .playing(let startedAt) = state else { return 0.08 }
+        return CGFloat(1 / travelTime(min((time - startedAt) / roundLength, 1)))
+    }
+
+    /// Where the snow is under a player: just below their ankles.
+    private func snowLevel(under slot: Int, players: [Pose?]) -> CGFloat? {
+        guard let foot = footY(of: slot, players: players), let g = geometry(of: slot, players: players) else { return nil }
+        return max(foot - g.torso * 0.2, 20)
+    }
+
     private func updateScoreLabels(_ players: [Pose?]) {
         for slot in 0..<scoreLabels.count {
             let here = slot < players.count && players[slot] != nil
@@ -699,23 +653,9 @@ final class SnowballDodgeScene: SKScene {
         }
     }
 
-    private func drawSkeletons(_ players: [Pose?]) {
-        for slot in 0..<min(players.count, bones.count) {
-            let nodes = bones[slot]
-            guard let pose = players[slot] else {
-                nodes.forEach { $0.path = nil }
-                continue
-            }
-            for (index, bone) in Joint.bones.enumerated() {
-                guard let a = pose[bone.0], let b = pose[bone.1] else {
-                    nodes[index].path = nil
-                    continue
-                }
-                let path = CGMutablePath()
-                path.move(to: CGPoint(x: (1 - a.x) * size.width, y: (1 - a.y) * size.height))
-                path.addLine(to: CGPoint(x: (1 - b.x) * size.width, y: (1 - b.y) * size.height))
-                nodes[index].path = path
-            }
+    private func drawElves(_ players: [Pose?], time: TimeInterval) {
+        for (slot, elf) in elves.enumerated() {
+            elf.update(pose: slot < players.count ? players[slot] : nil, in: size, time: time)
         }
     }
 

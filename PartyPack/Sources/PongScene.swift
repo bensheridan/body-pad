@@ -1,7 +1,7 @@
 import SpriteKit
 import BodyKit
 
-/// Body Pong: raise or lower your hand to move your paddle.
+/// Body Pong: candy sticks and a snowball on a frozen lake (`IcyCourt`). Raise or lower your hand to move your paddle.
 /// Player 1 (left of the room) has the left paddle. With only one player, the right paddle is the computer.
 final class PongScene: SKScene {
     weak var model: GameModel?
@@ -22,12 +22,13 @@ final class PongScene: SKScene {
 
     // MARK: Nodes and state
 
-    private var paddles: [SKShapeNode] = []
-    private let ball = SKShapeNode(circleOfRadius: 20)
+    private var paddles: [SKSpriteNode] = []
+    private let ball = SKNode()
+    private let trail = SKEmitterNode()
+    private let messagePanel = MessagePanel()
     private let scoreLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
     private let messageLabel = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
-    private let debugLabel = SKLabelNode(fontNamed: "Menlo")
-    private var bones: [[SKShapeNode]] = []
+    private var elves: [ElfNode] = []
 
     private var velocity = CGVector.zero
     private var scores = [0, 0]
@@ -57,65 +58,59 @@ final class PongScene: SKScene {
     // MARK: Setup
 
     private func buildCourt() {
-        // Faint player skeletons behind the court.
-        for slot in 0..<GameModel.playerCount {
-            let color = slot == 0 ? SKColor.orange : SKColor.cyan
-            var nodes: [SKShapeNode] = []
-            for _ in Joint.bones {
-                let node = SKShapeNode()
-                node.strokeColor = color.withAlphaComponent(0.35)
-                node.lineWidth = 14
-                node.lineCap = .round
-                node.zPosition = -10
-                addChild(node)
-                nodes.append(node)
-            }
-            bones.append(nodes)
-        }
+        addChild(IcyCourt(size: size))
 
-        // Centre line.
-        let dash = SKShapeNode()
-        let path = CGMutablePath()
-        var y: CGFloat = 20
-        while y < size.height {
-            path.move(to: CGPoint(x: size.width / 2, y: y))
-            path.addLine(to: CGPoint(x: size.width / 2, y: y + 30))
-            y += 60
+        // The players, as elves, behind everything else.
+        for slot in 0..<GameModel.playerCount {
+            let elf = ElfNode(color: slot == 0 ? .orange : .cyan, castsShadow: true)
+            elf.zPosition = -10
+            addChild(elf)
+            elves.append(elf)
         }
-        dash.path = path
-        dash.strokeColor = SKColor(white: 1, alpha: 0.25)
-        dash.lineWidth = 6
-        addChild(dash)
 
         for slot in 0..<2 {
-            let paddle = SKShapeNode(rectOf: paddleSize, cornerRadius: 10)
-            paddle.fillColor = slot == 0 ? .orange : .cyan
-            paddle.strokeColor = .clear
+            let paddle = SKSpriteNode(texture: Art.candyStick(slot == 0 ? .orange : .cyan, size: paddleSize), size: paddleSize)
+            paddle.zPosition = 4
             paddle.position = CGPoint(x: slot == 0 ? paddleInset : size.width - paddleInset, y: size.height / 2)
             addChild(paddle)
             paddles.append(paddle)
         }
 
-        ball.fillColor = .white
-        ball.strokeColor = .clear
+        let snowball = SKSpriteNode(texture: Art.snowball(rim: .white), size: CGSize(width: ballRadius * 2.3, height: ballRadius * 2.3))
+        snowball.run(.repeatForever(.rotate(byAngle: -.pi * 2, duration: 0.9)))
+        ball.addChild(snowball)
+        ball.zPosition = 5
         addChild(ball)
+
+        // Snow shaken off the ball; it stays where it fell while the ball flies on.
+        trail.particleTexture = Art.flake
+        trail.targetNode = self
+        trail.particleBirthRate = 0
+        trail.particleLifetime = 0.45
+        trail.particlePositionRange = CGVector(dx: 14, dy: 14)
+        trail.particleSpeedRange = 30
+        trail.emissionAngleRange = .pi * 2
+        trail.yAcceleration = -120
+        trail.particleScale = 1.1
+        trail.particleScaleRange = 0.5
+        trail.particleScaleSpeed = -2
+        trail.particleAlpha = 0.75
+        trail.particleAlphaSpeed = -1.6
+        trail.zPosition = -1
+        ball.addChild(trail)
 
         scoreLabel.fontSize = 120
         scoreLabel.position = CGPoint(x: size.width / 2, y: size.height - 150)
         scoreLabel.fontColor = SKColor(white: 1, alpha: 0.8)
         addChild(scoreLabel)
 
+        messagePanel.zPosition = 9
+        addChild(messagePanel)
         messageLabel.fontSize = 56
         messageLabel.position = CGPoint(x: size.width / 2, y: size.height / 2 - 20)
         messageLabel.fontColor = .white
         messageLabel.zPosition = 10
         addChild(messageLabel)
-
-        debugLabel.fontSize = 22
-        debugLabel.horizontalAlignmentMode = .left
-        debugLabel.position = CGPoint(x: 30, y: 24)
-        debugLabel.fontColor = SKColor(white: 1, alpha: 0.5)
-        addChild(debugLabel)
 
         updateScoreLabel()
     }
@@ -127,9 +122,10 @@ final class PongScene: SKScene {
         lastUpdate = currentTime
 
         let players = model?.players ?? Array(repeating: nil, count: GameModel.playerCount)
-        drawSkeletons(players)
-        if let model {
-            debugLabel.text = "\(Int(model.fps)) fps · \(Int(model.latencyMs)) ms camera→pose"
+        drawElves(players, time: currentTime)
+        defer {
+            messagePanel.fit(messageLabel)
+            trail.particleBirthRate = velocity == .zero ? 0 : 110
         }
 
         let humans = players.compactMap { $0 }.count
@@ -249,6 +245,7 @@ final class PongScene: SKScene {
                 velocity = CGVector(dx: cos(angle) * speed * direction, dy: sin(angle) * speed)
                 p.x = slot == 0 ? face + ballRadius : face - ballRadius
                 flash(paddle)
+                snowBurst(at: p, scale: 0.45, puffs: 9)
             }
         }
 
@@ -290,32 +287,18 @@ final class PongScene: SKScene {
         scoreLabel.text = "\(scores[0])   \(scores[1])"
     }
 
-    private func flash(_ node: SKShapeNode) {
+    private func flash(_ node: SKNode) {
         node.removeAction(forKey: "flash")
         let up = SKAction.scaleX(to: 1.6, duration: 0.05)
         let down = SKAction.scaleX(to: 1.0, duration: 0.12)
         node.run(.sequence([up, down]), withKey: "flash")
     }
 
-    // MARK: Skeletons
+    // MARK: Players
 
-    private func drawSkeletons(_ players: [Pose?]) {
-        for slot in 0..<min(players.count, bones.count) {
-            let nodes = bones[slot]
-            guard let pose = players[slot] else {
-                nodes.forEach { $0.path = nil }
-                continue
-            }
-            for (index, bone) in Joint.bones.enumerated() {
-                guard let a = pose[bone.0], let b = pose[bone.1] else {
-                    nodes[index].path = nil
-                    continue
-                }
-                let path = CGMutablePath()
-                path.move(to: screenPoint(a))
-                path.addLine(to: screenPoint(b))
-                nodes[index].path = path
-            }
+    private func drawElves(_ players: [Pose?], time: TimeInterval) {
+        for (slot, elf) in elves.enumerated() {
+            elf.update(pose: slot < players.count ? players[slot] : nil, in: size, time: time)
         }
     }
 

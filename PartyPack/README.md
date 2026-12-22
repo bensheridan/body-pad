@@ -48,12 +48,25 @@ Re-run `xcodegen` after adding or removing source files.
 | `ChristmasShapesScene.swift` | Christmas Shapes: target poses, pose matching by limb angles, scoring |
 | `ReindeerRaceScene.swift` | Reindeer Race: step-rate running, hip-rise jumps, chimneys, Rudolph |
 | `SnowballDodgeScene.swift` | Snowball Dodge: pseudo-3D obstacles, lean/squat stance, hit judging |
+| `ElfNode.swift` | The players as cartoon elves in their own colour, following the tracked joints |
+| `SnowyLane.swift`, `DodgeObstacleNode.swift` | Snowball Dodge's moving scenery and obstacles |
+| `RooftopLane.swift`, `ReindeerNode.swift` | Reindeer Race's scrolling rooftops, progress bar and galloping reindeer |
+| `ShapesStage.swift` | Christmas Shapes' forest clearing and gingerbread figure |
+| `SleighNode.swift` | Present Catch's Santa, sleigh and Rudolph |
+| `IcyCourt.swift` | Body Pong's frozen lake |
+| `SceneEffects.swift` | Snow bursts and the panel behind messages |
+| `Art.swift` | Pictures drawn in code and reused as textures (no image files) |
+| `LabelOutline.swift` | Outlined text that stays readable over the elves |
 | `PlayerCutoutNode.swift` | Shows the players cut out of the camera inside a SpriteKit scene |
 | `SoundFX.swift` | Bell-like game sounds synthesised in code (no audio files) |
 | `PlayersView.swift` | Camera preview with both skeletons |
 | `HomeView.swift`, `PartyPackApp.swift` | Menu and navigation |
+| `MenuArt.swift` | The menu's card pictures, posed from the games' own characters and scenery |
+| `Assets.xcassets` | App icon (three layers) and Top Shelf pictures |
 
-In **Present Catch** and **Snowball Dodge** the players appear inside the scene: Vision person segmentation cuts everyone out of the camera image each frame (`CaptureManager.makeCutout`), shown by `PlayerCutoutNode` with a soft shadow. It only runs on those screens, because it costs extra processing.
+In **Present Catch**, **Christmas Shapes**, **Snowball Dodge** and **Body Pong** each player appears as an elf (`ElfNode`).
+
+**Present Catch** and **Snowball Dodge** can show the real players instead (off for now – see `cutoutScreens` in `PartyPackApp.swift`): Vision person segmentation cuts everyone out of the camera image each frame (`CaptureManager.makeCutout`), shown by `PlayerCutoutNode` with a soft shadow. It only runs on those screens, because it costs extra processing.
 
 Players are assigned by **side of the screen**, not identity, so they never swap as long as each stays on their own half.
 
